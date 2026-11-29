@@ -64,6 +64,12 @@ public class AppointmentController {
         Clinic clinic = clinicCatalog.findByID(clinicID);
         Schedule schedule = professionalCatalog.findByID(professionalID).getSchedule();
 
+        int previousSlotCount = schedule.getTimeSlots().size();
+
         schedule.createAvailability(clinic, startDate, endDate, startTime, endTime, recurrence);
+
+        //I only want to add the new time slots to the database
+        List <TimeSlot> newSlots = schedule.getTimeSlots().subList(previousSlotCount, schedule.getTimeSlots().size());
+        professionalCatalog.addTimeSlots(professionalID, newSlots);
     }
 }

@@ -296,4 +296,48 @@ public class HealthcareProfessionalCatalog {
         }
         return List.copyOf(professionals);
     }
+
+    //adding time slots for healthcare professionals that are already in the database
+    public void addTimeSlots(UUID professionalID, List<TimeSlot> timeSlots) {
+
+        if (professionalID == null || timeSlots == null) {
+            throw new IllegalArgumentException("Professional ID and time slots cannot be null.");
+        }
+
+        String timeSlotSQL = """
+            INSERT INTO TimeSlot (professionalID, clinicID, startDateTime, endDateTime) VALUES (?, ?, ?, ?)
+            """;
+        String relationshipSQL = """
+            INSERT OR IGNORE INTO ClinicHealthcareProfessional (clinicID, professionalID) VALUES (?, ?)
+            """;
+
+        try (Connection connection = DatabaseConnection.connect()) {
+            if (connection == null) {
+                throw new IllegalStateException("Could not connect to database.");
+            }
+
+            connection.setAutoCommit(false);
+            try (PreparedStatement slotStatement = connection.prepareStatement(timeSlotSQL);
+                PreparedStatement relationshipStatement = connection.prepareStatement(relationshipSQL)) {
+
+                for (TimeSlot slot : timeSlots) {
+                    slotStatement.setString(1, professionalID.toString());
+                    slotStatement.setString(2, slot.getClinicID().toString());
+                    slotStatement.setString(3, slot.getStartDateTime().toString());
+                    slotStatement.setString(4, slot.getEndDateTime().toString());
+                    slotStatement.executeUpdate();
+                    relationshipStatement.setString(1, slot.getClinicID().toString());
+                    relationshipStatement.setString(2, professionalID.toString());
+                    relationshipStatement.executeUpdate();
+                }
+                connection.commit();
+
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Error adding time slots: " + e.getMessage(), e);
+        }
+    }
 }
