@@ -54,6 +54,10 @@ public class Appointment {
         return appointmentID;
     }
 
+    public Patient getPatient() {
+    return this.patient;
+}
+
     //setters
     public void setMedicalService(String medicalService) {
         this.medicalService = medicalService;

@@ -55,7 +55,7 @@ public class AppointmentController {
         Appointment appointment = new Appointment(medicalService, slot, patient);
         slot.addAppointment(appointment);
         patient.addAppointment(appointment);
-        appointmentCatalog.addAppointment(appointment);
+        appointmentCatalog.addAppointment(appointment, professionalID);
 
         return appointment;
     }
