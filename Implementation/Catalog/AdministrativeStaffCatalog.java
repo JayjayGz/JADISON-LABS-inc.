@@ -21,9 +21,6 @@ public class AdministrativeStaffCatalog {
             """;
 
         try (Connection connection = DatabaseConnection.connect()) {
-            if (connection == null) {
-                throw new SQLException("Could not connect to database.");
-            }
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
 
                 statement.setString(1, staff.getAdminStaffID().toString());
@@ -46,9 +43,6 @@ public class AdministrativeStaffCatalog {
 
         try (Connection connection = DatabaseConnection.connect()) {
 
-            if (connection == null) {
-                throw new SQLException("Could not connect to database.");
-            }
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, adminStaffID.toString());
                 try (ResultSet result = statement.executeQuery()) {
@@ -67,9 +61,6 @@ public class AdministrativeStaffCatalog {
 
     public void remove(UUID adminStaffID) {
         try (Connection connection = DatabaseConnection.connect()) {
-            if (connection == null) {
-                throw new SQLException("Could not connect to database.");
-            }
             connection.setAutoCommit(false);
 
             try {
@@ -112,9 +103,6 @@ public class AdministrativeStaffCatalog {
         String sql = "SELECT adminStaffID FROM AdministrativeStaff";
 
         try (Connection connection = DatabaseConnection.connect()) {
-            if (connection == null) {
-                throw new SQLException("Could not connect to database.");
-            }
             try (Statement statement = connection.createStatement();
                  ResultSet result = statement.executeQuery(sql)) {
                 while (result.next()) {

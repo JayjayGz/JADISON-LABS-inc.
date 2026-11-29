@@ -13,13 +13,7 @@ import java.time.LocalDate;
 import java.sql.PreparedStatement;
 
 public class PatientCatalog {
-    //private final List<Patient> patients = new ArrayList<>();
-
     public void add(Patient patient) {
-        if (patient == null) {
-            throw new IllegalArgumentException("Patient cannot be null.");
-        }
-
         String sql = """
             INSERT INTO Patient (patientID, firstName, lastName, insuranceNumber, dateOfBirth, phoneNumber)
             VALUES (?, ?, ?, ?, ?, ?);
@@ -43,24 +37,9 @@ public class PatientCatalog {
             }catch (SQLException e){
                 throw new IllegalStateException("Error adding patient to the database: " + e.getMessage(), e);
             }
-
-        // boolean exists = patients.stream()
-        //         .anyMatch(p -> p.getPatientID()
-        //                 .equals(patient.getPatientID()));
-
-        // if (exists) {
-        //     throw new IllegalArgumentException("Patient already exists.");
-        // }
-
-        // patients.add(patient);
     }
 
     public Patient findByID(UUID patientID) {
-        // return patients.stream()
-        //         .filter(p -> p.getPatientID().equals(patientID))
-        //         .findFirst()
-        //         .orElseThrow(() -> new IllegalArgumentException("Patient not found: " + patientID));
-
         String sql = """
             SELECT * FROM Patient WHERE patientID = ?;
         """;
@@ -99,12 +78,9 @@ public class PatientCatalog {
             }catch (SQLException e){
                 throw new IllegalStateException("Error removing patient from the database: " + e.getMessage(), e);
             }
-        // Patient patient = findByID(patientID);
-        // patients.remove(patient);
     }
 
     public List<Patient> getAll() {
-        //return List.copyOf(patients);
         List<Patient> patients = new ArrayList<>();
 
         String sql = """

@@ -10,9 +10,6 @@ import java.util.List;
 import java.util.UUID;
 
 public class ClinicCatalog {
-    // private final List<Clinic> clinics =
-    //         new ArrayList<>();
-
     public void add(Clinic clinic) {
         
         if (clinic == null) {
@@ -71,32 +68,13 @@ public class ClinicCatalog {
         }
     }
 
-        // boolean exists = clinics.stream()
-        //         .anyMatch(p -> p.getClinicID()
-        //                 .equals(clinic.getClinicID()));
-
-        // if (exists) {
-        //     throw new IllegalArgumentException("Clinic already exists.");
-        // }
-
-        // clinics.add(clinic);
-    
-
     public Clinic findByID(UUID clinicID) {
-        // return clinics.stream()
-        //         .filter(p -> p.getClinicID().equals(clinicID))
-        //         .findFirst()
-        //         .orElseThrow(() -> new IllegalArgumentException("Clinic not found: " + clinicID));
 
         String sql = """
             SELECT clinicID, name, latitude, longitude FROM Clinic WHERE clinicID = ?
             """;
 
         try (Connection connection = DatabaseConnection.connect()) {
-
-            if (connection == null) {
-                throw new SQLException("Could not connect to the database.");
-            }
 
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, clinicID.toString());
@@ -142,19 +120,31 @@ public class ClinicCatalog {
     }
 
     public void remove(UUID clinicID) {
-        // Clinic professional = findByID(clinicID);
-        // clinics.remove(professional);
+        if (clinicID == null) {
+            throw new IllegalArgumentException("Clinic ID cannot be null.");
+        }
 
         String[] relationshipTables = {"ClinicHealthcareProfessional", "ClinicPatient", "ClinicAdministrativeStaff"};
 
         try (Connection connection = DatabaseConnection.connect()) {
-
-            if (connection == null) {
-                throw new SQLException("Could not connect to the database.");
-            }
             connection.setAutoCommit(false);
 
             try {
+                String checkSQL = """
+                    SELECT 1 FROM TimeSlot
+                    WHERE clinicID = ?
+                    LIMIT 1
+                    """;
+
+                try (PreparedStatement statement = connection.prepareStatement(checkSQL)) {
+                    statement.setString(1, clinicID.toString());
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (result.next()) {
+                            throw new IllegalArgumentException("Cannot delete this clinic because it has time slots.");
+                        }
+                    }
+                }
+
                 // we need to go through the relationships tables and delete the records with the given clinicID
                 for (String table : relationshipTables) {
 
@@ -181,7 +171,11 @@ public class ClinicCatalog {
                 connection.commit();
 
             } catch (SQLException | RuntimeException e) {
-                connection.rollback();
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    e.addSuppressed(rollbackException);
+                }
                 throw e;
             }
         } catch (SQLException e) {
@@ -190,17 +184,12 @@ public class ClinicCatalog {
     }
 
     public List<Clinic> getAll() {
-        // return List.copyOf(clinics);
 
         String sql = "SELECT clinicID FROM Clinic";
 
         List<Clinic> clinics = new ArrayList<>();
 
         try (Connection connection = DatabaseConnection.connect()) {
-
-            if (connection == null) {
-                throw new SQLException("Could not connect to the database.");
-            }
 
             try (Statement statement = connection.createStatement();
                  ResultSet result = statement.executeQuery(sql)) {

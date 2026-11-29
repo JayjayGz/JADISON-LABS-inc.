@@ -7,17 +7,8 @@ import java.sql.SQLException;
 public class DatabaseInitializer {
 
     public static void initialize(){
-
-        Connection connection = DatabaseConnection.connect();
-
-        if (connection == null){
-            System.out.println("Cannot initialize database connection.");
-            return;
-        }
-        try(Connection conn = connection;
+        try(Connection connection = DatabaseConnection.connect();
             Statement statement = connection.createStatement()){
-
-            statement.execute("PRAGMA foreign_keys = ON;");
 
             String createClinicTable = """
                 CREATE TABLE IF NOT EXISTS Clinic (
@@ -125,14 +116,8 @@ public class DatabaseInitializer {
             statement.execute(createClinicAdministrativeStaffTable);
             
 
-        }catch (SQLException e){
-            System.out.println(e.getMessage());
-        }finally {
-            try {
-                connection.close();
-            } catch (SQLException e) {
-                System.out.println(e.getMessage());
-            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not initialize database", e);
         }
     }
     

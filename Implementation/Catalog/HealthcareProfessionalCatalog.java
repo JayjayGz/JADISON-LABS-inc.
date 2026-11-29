@@ -1,10 +1,6 @@
 package Implementation.Catalog;
 
-import Implementation.Domain.HealthcareProfessional;
-import Implementation.Domain.Schedule;
-import Implementation.Domain.TimeSlot;
-import Implementation.Domain.Clinic;
-import Implementation.Domain.Specialties;
+import Implementation.Domain.*;
 import Implementation.Domain.Utils.Coordinates;
 import database.DatabaseConnection;
 
@@ -14,8 +10,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -84,22 +82,6 @@ public class HealthcareProfessionalCatalog {
             throw new RuntimeException("Error adding healthcare professional: " + e.getMessage(), e);
         }
     } 
-    
-    // {
-    //     if (professional == null) {
-    //         throw new IllegalArgumentException("Professional cannot be null.");
-    //     }
-
-    //     boolean exists = professionals.stream()
-    //             .anyMatch(p -> p.getProfessionalID()
-    //                     .equals(professional.getProfessionalID()));
-
-    //     if (exists) {
-    //         throw new IllegalArgumentException("Professional already exists.");
-    //     }
-
-    //     professionals.add(professional);
-    // }
 
     public HealthcareProfessional findByID(UUID professionalID){
 
@@ -112,7 +94,7 @@ public class HealthcareProfessionalCatalog {
                 """;
 
         String timeSlotSQL = """
-                SELECT clinicID, startDateTime, endDateTime FROM TimeSlot WHERE professionalID = ? ORDER BY startDateTime
+                SELECT timeSlotID, clinicID, startDateTime, endDateTime FROM TimeSlot WHERE professionalID = ? ORDER BY startDateTime
                 """;
 
         try (Connection connection = DatabaseConnection.connect()) {
@@ -154,8 +136,13 @@ public class HealthcareProfessionalCatalog {
                         LocalDateTime start = LocalDateTime.parse(result.getString("startDateTime"));
                         LocalDateTime end = LocalDateTime.parse(result.getString("endDateTime"));
 
+                        int timeSlotID = result.getInt("timeSlotID");
+
                         Clinic clinic = findClinicByID(connection, clinicID);
                         TimeSlot slot = new TimeSlot(start, end, clinic);
+
+                        loadAppointments(connection, timeSlotID, slot);
+
                         schedule.addTimeSlot(slot);
                     }
                 }
@@ -189,13 +176,6 @@ public class HealthcareProfessionalCatalog {
             }
         }
     }
-    
-    // {
-    //     return professionals.stream()
-    //             .filter(p -> p.getProfessionalID().equals(professionalID))
-    //             .findFirst()
-    //             .orElseThrow(() -> new IllegalArgumentException("Professional not found: " + professionalID));
-    // }
 
     public void remove(UUID professionalID){
 
@@ -260,11 +240,6 @@ public class HealthcareProfessionalCatalog {
             throw new RuntimeException("Error removing healthcare professional: " + e.getMessage(), e);
         }
     }
-    
-    // {
-    //     HealthcareProfessional professional = findByID(professionalID);
-    //     professionals.remove(professional);
-    // }
 
     public List<HealthcareProfessional> getAll() {
         //return List.copyOf(professionals);
@@ -295,6 +270,64 @@ public class HealthcareProfessionalCatalog {
             professionals.add(findByID(id));
         }
         return List.copyOf(professionals);
+    }
+
+    private void loadAppointments(Connection connection, int timeSlotID, TimeSlot slot) throws SQLException {
+        String sql = """
+            SELECT
+                a.appointmentID,
+                a.medicalService,
+                a.status,
+                a.arrivalTime,
+                p.patientID,
+                p.firstName,
+                p.lastName,
+                p.insuranceNumber,
+                p.dateOfBirth,
+                p.phoneNumber
+            FROM Appointment a
+            JOIN Patient p ON p.patientID = a.patientID
+            WHERE a.timeSlotID = ?
+            """;
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, timeSlotID);
+
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    String birthValue = result.getString("dateOfBirth");
+                    LocalDate dateOfBirth = birthValue == null
+                            ? null
+                            : LocalDate.parse(birthValue);
+
+                    Patient patient = new Patient(
+                            result.getString("firstName"),
+                            result.getString("lastName"),
+                            result.getString("insuranceNumber"),
+                            dateOfBirth,
+                            UUID.fromString(result.getString("patientID")),
+                            result.getString("phoneNumber")
+                    );
+
+                    String arrivalValue = result.getString("arrivalTime");
+                    LocalTime arrivalTime = arrivalValue == null
+                            ? null
+                            : LocalTime.parse(arrivalValue);
+
+                    Appointment appointment = new Appointment(
+                            result.getString("medicalService"),
+                            UUID.fromString(result.getString("appointmentID")),
+                            AppointmentStatus.valueOf(result.getString("status")),
+                            arrivalTime,
+                            slot,
+                            patient
+                    );
+
+                    slot.addAppointment(appointment);
+                    patient.addAppointment(appointment);
+                }
+            }
+        }
     }
 
     //adding time slots for healthcare professionals that are already in the database

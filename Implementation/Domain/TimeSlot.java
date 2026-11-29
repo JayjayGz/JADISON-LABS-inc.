@@ -44,7 +44,7 @@ public class TimeSlot {
     }
 
     // Used when Rescheduling, not when cancelling
-    protected void removeAppointment(Appointment appointment) {
+    public void removeAppointment(Appointment appointment) {
         this.appointments.remove(appointment);
     }
 
