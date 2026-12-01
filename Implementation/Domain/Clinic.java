@@ -25,6 +25,16 @@ public class Clinic {
         this.administrativeStaff = administrativeStaff;
     }
 
+    //added this constructor for the persistence layer implementation
+    public Clinic(UUID clinicID, String name, Coordinates location, List<UUID> healthcareProfessionals, List<UUID> patients, List<UUID> administrativeStaff){
+        this.clinicID = clinicID;
+        this.name = name;
+        this.location = location;
+        this.healthcareProfessionals = healthcareProfessionals;
+        this.patients = patients;
+        this.administrativeStaff = administrativeStaff;
+    }
+
     //getters
     public UUID getClinicID() {
         return clinicID;

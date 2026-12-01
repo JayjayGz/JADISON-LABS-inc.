@@ -11,6 +11,7 @@ import java.io.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.UUID;
 
 public class AvailabilityFileManager {
@@ -85,6 +86,7 @@ public class AvailabilityFileManager {
                         professionalCatalog.add(professional);
                     } else {
                         professional.getSchedule().addTimeSlot(timeSlot);
+                        professionalCatalog.addTimeSlots(professional.getProfessionalID(), List.of(timeSlot));
                     }
                 } catch (IllegalArgumentException | DateTimeParseException e) {
                     System.out.println("Skipped line " + lineNumber + ": " + e.getMessage());
