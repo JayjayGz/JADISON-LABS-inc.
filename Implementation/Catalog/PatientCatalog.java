@@ -1,12 +1,13 @@
 package Implementation.Catalog;
 
 import Implementation.Domain.Patient;
+import Implementation.database.DatabaseConnection;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import java.sql.Connection;
-import Implementation.database.DatabaseConnection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;

@@ -7,6 +7,7 @@ import Implementation.Application.ProfessionalController;
 import Implementation.Catalog.*;
 import Implementation.Infrastructure.ICalendarExportGateway;
 import Implementation.database.DatabaseInitializer;
+
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.*;
