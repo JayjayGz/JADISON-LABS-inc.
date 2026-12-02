@@ -11,7 +11,6 @@ import java.time.LocalTime;
 import java.util.*;
 
 public class AppointmentCatalog {
-    private final List<Appointment> appointments = new ArrayList<>();
 
     public void addAppointment(Appointment appointment, UUID professionalID) {
         if (appointment == null || professionalID == null) {

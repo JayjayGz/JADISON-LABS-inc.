@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.UUID;
 
 public class HealthcareProfessionalCatalog {
-    private final List<HealthcareProfessional> professionals = new ArrayList<>();
 
     public void add(HealthcareProfessional professional){
 
