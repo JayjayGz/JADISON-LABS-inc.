@@ -4,10 +4,16 @@ import Implementation.Application.AppointmentController;
 import Implementation.Application.ProfessionalController;
 import Implementation.Domain.*;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.Function;
 
 public class AppointmentMenu {
     private final Scanner sc;
@@ -22,6 +28,63 @@ public class AppointmentMenu {
         this.controller = controller;
         this.professionalController = professionalController;
         this.selection = new SelectionHelper(sc);
+    }
+
+    public void exportProfessionalCalendar(UUID professionalID) {
+        exportCalendar(startDate -> controller.exportProfessional(professionalID, startDate));
+    }
+
+    public void exportPatientCalendar(UUID patientID) {
+        exportCalendar(startDate -> controller.exportPatient(patientID, startDate));
+    }
+
+    public void exportReferralCalendar() {
+        Specialties referralType = selectReferralType("Select a referral type:");
+        if (referralType != null) {
+            exportCalendar(startDate -> controller.exportReferralType(referralType, startDate));
+        }
+    }
+
+    public Specialties selectReferralType(String title) {
+        return selection.select(title, List.of(Specialties.values()), Specialties::name);
+    }
+
+    private void exportCalendar(Function<LocalDate, Optional<String>> generateCalendar) {
+        System.out.print("Starting date (yyyy-MM-dd, Enter for today): ");
+        LocalDate startDate = selection.readOptionalDate();
+        try {
+            Optional<String> content = generateCalendar.apply(startDate);
+            if (content.isEmpty()) {
+                System.out.println("No matching appointments to export.");
+                return;
+            }
+
+            System.out.print("Calendar file path (Enter for appointments.ics): ");
+            if (!sc.hasNextLine()) {
+                return;
+            }
+            String filename = sc.nextLine().trim();
+            if (!filename.toLowerCase(Locale.ROOT).endsWith(".ics")) {
+                filename = filename.isEmpty() ? "appointments.ics" : filename + ".ics";
+            }
+            Path destination = Path.of(filename).toAbsolutePath().normalize();
+            saveCalendar(destination, content.get());
+            System.out.println("Calendar saved to " + destination);
+        } catch (FileAlreadyExistsException e) {
+            System.out.println("A calendar file already exists at that path. Choose a different filename.");
+        } catch (IOException | RuntimeException e) {
+            System.out.println("Could not export calendar: " + e.getMessage());
+        }
+    }
+
+    private void saveCalendar(Path destination, String content) throws IOException {
+        Path temporaryFile = Files.createTempFile(destination.getParent(), ".appointments-", ".tmp");
+        try {
+            Files.writeString(temporaryFile, content, StandardCharsets.UTF_8);
+            Files.move(temporaryFile, destination);
+        } finally {
+            Files.deleteIfExists(temporaryFile);
+        }
     }
 
     public void selectAppointment(List<Appointment> appointments) {
@@ -66,11 +129,12 @@ public class AppointmentMenu {
                 System.out.println("2. Confirm appointment");
                 System.out.println("3. Cancel appointment");
                 System.out.println("4. Reschedule appointment");
+                System.out.println("5. Update referral type");
             }
 
             System.out.println("0. Back");
 
-            int choice = selection.readChoice(cancelled ? 1 : 4);
+            int choice = selection.readChoice(cancelled ? 1 : 5);
 
             try {
                 switch (choice) {
@@ -96,6 +160,8 @@ public class AppointmentMenu {
 
                     case 4 -> rescheduleAppointment(appointmentID);
 
+                    case 5 -> updateReferralType(appointmentID);
+
                     case 0 -> {
                         return;
                     }
@@ -106,6 +172,21 @@ public class AppointmentMenu {
         }
     }
 
+
+    private void updateReferralType(UUID appointmentID) {
+        List<String> types = new ArrayList<>();
+        for (Specialties specialty : Specialties.values()) {
+            types.add(specialty.name());
+        }
+        String noReferral = "No referral type";
+        types.add(noReferral);
+        String selected = selection.select("Update referral type:", types, type -> type);
+        if (selected != null) {
+            Specialties referralType = selected.equals(noReferral) ? null : Specialties.valueOf(selected);
+            controller.updateReferralType(appointmentID, referralType);
+            System.out.println("Referral type updated.");
+        }
+    }
 
     private void rescheduleAppointment(UUID appointmentID) {
         HealthcareProfessional professional = selection.selectProfessional(professionalController.getAllProfessionals());
@@ -165,6 +246,8 @@ public class AppointmentMenu {
         System.out.println("Patient: " + appointment.getPatient().getFirstName() + " " + appointment.getPatient().getLastName());
 
         System.out.println("Service: " + appointment.getMedicalService());
+        Specialties referralType = appointment.getReferralType();
+        System.out.println("Referral type: " + (referralType == null ? "None" : referralType));
         System.out.println("Status: " + appointment.getStatus());
 
         System.out.println("Start: " + appointment.getTimeSlot().getStartDateTime().format(DATE_TIME));

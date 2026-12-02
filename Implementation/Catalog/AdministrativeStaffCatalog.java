@@ -1,7 +1,7 @@
 package Implementation.Catalog;
 
 import Implementation.Domain.AdministrativeStaff;
-import database.DatabaseConnection;
+import Implementation.database.DatabaseConnection;
 
 import java.sql.*;
 import java.util.ArrayList;

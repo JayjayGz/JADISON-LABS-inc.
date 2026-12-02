@@ -1,6 +1,7 @@
-package database;
+package Implementation.database;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.Statement;
 import java.sql.SQLException;
 
@@ -67,6 +68,7 @@ public class DatabaseInitializer {
                     patientID TEXT NOT NULL,
                     timeSlotID INTEGER NOT NULL,
                     medicalService TEXT NOT NULL,
+                    referralType TEXT,
                     status TEXT NOT NULL,
                     arrivalTime TEXT,
 
@@ -111,6 +113,7 @@ public class DatabaseInitializer {
             statement.execute(createAdminStaffTable);
             statement.execute(createTimeSlotTable);
             statement.execute(createAppointmentTable);
+            addReferralTypeToExistingAppointments(statement);
             statement.execute(createClinicProfessionalTable);
             statement.execute(createClinicPatientTable);
             statement.execute(createClinicAdministrativeStaffTable);
@@ -121,4 +124,16 @@ public class DatabaseInitializer {
         }
     }
     
+    private static void addReferralTypeToExistingAppointments(Statement statement) throws SQLException {
+        statement.execute("BEGIN IMMEDIATE");
+        boolean hasReferralType;
+        try (ResultSet columns = statement.executeQuery(
+                "SELECT 1 FROM pragma_table_info('Appointment') WHERE name = 'referralType'")) {
+            hasReferralType = columns.next();
+        }
+        if (!hasReferralType) {
+            statement.execute("ALTER TABLE Appointment ADD COLUMN referralType TEXT");
+        }
+        statement.execute("COMMIT");
+    }
 }

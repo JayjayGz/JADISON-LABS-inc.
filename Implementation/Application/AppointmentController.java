@@ -5,11 +5,16 @@ import Implementation.Catalog.ClinicCatalog;
 import Implementation.Domain.*;
 import Implementation.Catalog.HealthcareProfessionalCatalog;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.Objects;
 
@@ -17,11 +22,17 @@ public class AppointmentController {
     private final HealthcareProfessionalCatalog professionalCatalog;
     private final AppointmentCatalog appointmentCatalog;
     private final ClinicCatalog clinicCatalog;
+    private final CalendarExportGateway calendarGateway;
+    private final Clock clinicClock;
 
-    public AppointmentController(HealthcareProfessionalCatalog professionalCatalog, ClinicCatalog clinicCatalog, AppointmentCatalog appointmentCatalog) {
+    public AppointmentController(HealthcareProfessionalCatalog professionalCatalog, ClinicCatalog clinicCatalog,
+                                 AppointmentCatalog appointmentCatalog, CalendarExportGateway calendarGateway,
+                                 Clock clinicClock) {
         this.professionalCatalog = professionalCatalog;
         this.clinicCatalog = clinicCatalog;
         this.appointmentCatalog = appointmentCatalog;
+        this.calendarGateway = calendarGateway;
+        this.clinicClock = clinicClock;
     }
 
     public List<TimeSlot> requestAvailability(UUID professionalID, UUID clinicID, LocalDate startDate){
@@ -30,7 +41,8 @@ public class AppointmentController {
         return professional.getSchedule().getAvailableSlots(clinicID, startDate);
     }
 
-    public Appointment scheduleAppointment(Patient patient, UUID professionalID, UUID clinicID, LocalDateTime startDateTime, String medicalService){
+    public Appointment scheduleAppointment(Patient patient, UUID professionalID, UUID clinicID,
+                                           LocalDateTime startDateTime, String medicalService, Specialties referralType) {
         Objects.requireNonNull(patient, "Patient cannot be null");
         Objects.requireNonNull(professionalID, "Professional ID cannot be null");
         Objects.requireNonNull(clinicID, "Clinic ID cannot be null");
@@ -51,7 +63,7 @@ public class AppointmentController {
             throw new IllegalStateException("Time slot is already booked");
         }
 
-        Appointment appointment = new Appointment(medicalService.trim(), timeSlot, patient);
+        Appointment appointment = new Appointment(medicalService.trim(), timeSlot, patient, referralType);
 
         timeSlot.addAppointment(appointment);
 
@@ -100,7 +112,7 @@ public class AppointmentController {
 
     public List<Appointment> getPatientAppointments(UUID patientID) {
         return appointmentCatalog.getAll().stream()
-                .filter(a -> a.getPatient().getPatientID().equals(patientID))
+                .filter(appointment -> appointment.getPatient().getPatientID().equals(patientID))
                 .sorted(Comparator.comparing(a -> a.getTimeSlot().getStartDateTime()))
                 .toList();
     }
@@ -113,6 +125,56 @@ public class AppointmentController {
                 .flatMap(slot -> slot.getAppointments().stream())
                 .sorted(Comparator.comparing(a -> a.getTimeSlot().getStartDateTime()))
                 .toList();
+    }
+
+    public Optional<String> exportProfessional(UUID professionalID, LocalDate startDate) {
+        return exportCalendar(getProfessionalAppointments(professionalID), startDate);
+    }
+
+    public Optional<String> exportPatient(UUID patientID, LocalDate startDate) {
+        return exportCalendar(getPatientAppointments(patientID), startDate);
+    }
+
+    public Optional<String> exportReferralType(Specialties referralType, LocalDate startDate) {
+        Objects.requireNonNull(referralType, "Referral type cannot be null.");
+        List<Appointment> appointments = appointmentCatalog.getAll().stream()
+                .filter(appointment -> appointment.getReferralType() == referralType)
+                .toList();
+        return exportCalendar(appointments, startDate);
+    }
+
+    public void updateReferralType(UUID appointmentID, Specialties referralType) {
+        appointmentCatalog.updateReferralType(appointmentID, referralType);
+    }
+
+    private Optional<String> exportCalendar(List<Appointment> appointments, LocalDate startDate) {
+        Instant exportedAt = clinicClock.instant();
+        ZoneId clinicZone = clinicClock.getZone();
+        LocalDate cutoff = startDate == null ? LocalDate.ofInstant(exportedAt, clinicZone) : startDate;
+        List<CalendarEvent> events = appointments.stream()
+                .filter(appointment -> appointment.getStatus() != AppointmentStatus.CANCELLED)
+                .filter(appointment -> !appointment.getTimeSlot().getStartDateTime().toLocalDate().isBefore(cutoff))
+                .map(appointment -> toCalendarEvent(appointment, clinicZone))
+                .sorted(Comparator.comparing(CalendarEvent::start).thenComparing(CalendarEvent::uid))
+                .toList();
+
+        if (events.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(calendarGateway.generateCalendar(events, exportedAt));
+    }
+
+    private CalendarEvent toCalendarEvent(Appointment appointment, ZoneId clinicZone) {
+        TimeSlot slot = appointment.getTimeSlot();
+        LocalDateTime localStart = slot.getStartDateTime();
+        LocalDateTime localEnd = slot.getEndDateTime();
+        Instant start = localStart.atZone(clinicZone).toInstant();
+        Instant end = localEnd.atZone(clinicZone).toInstant();
+        if (!end.isAfter(start)) {
+            // A start during the spring clock change can be shifted forward past the end.
+            end = start.plus(Duration.between(localStart, localEnd));
+        }
+        return new CalendarEvent(appointment.getAppointmentID(), start, end, appointment.getStatus());
     }
 
     public Appointment findAppointmentByID(UUID appointmentID) {

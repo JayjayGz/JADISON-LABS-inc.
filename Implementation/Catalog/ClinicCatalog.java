@@ -2,7 +2,7 @@ package Implementation.Catalog;
 
 import Implementation.Domain.Clinic;
 import Implementation.Domain.Utils.Coordinates;
-import database.DatabaseConnection;
+import Implementation.database.DatabaseConnection;
 
 import java.sql.*;
 import java.util.ArrayList;

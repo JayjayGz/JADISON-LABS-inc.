@@ -89,11 +89,16 @@ public class SelectionHelper {
     }
 
     public LocalDate readDate() {
-        while (true) {
+        LocalDate date = readOptionalDate();
+        return date == null ? LocalDate.now() : date;
+    }
+
+    public LocalDate readOptionalDate() {
+        while (sc.hasNextLine()) {
             String input = sc.nextLine().trim();
 
             if (input.isEmpty() || input.equalsIgnoreCase("today")) {
-                return LocalDate.now();
+                return null;
             }
 
             try {
@@ -102,6 +107,7 @@ public class SelectionHelper {
                 System.out.println("Invalid date. Please try again, for example: 2026-11-18.");
             }
         }
+        return null;
     }
 
     public LocalDate readAvailabilityStartDate() {
