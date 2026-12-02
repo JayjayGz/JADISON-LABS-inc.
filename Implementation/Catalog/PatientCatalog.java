@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import java.sql.Connection;
-import database.DatabaseConnection;
+import Implementation.database.DatabaseConnection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;

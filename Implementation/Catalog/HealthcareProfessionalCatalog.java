@@ -2,7 +2,7 @@ package Implementation.Catalog;
 
 import Implementation.Domain.*;
 import Implementation.Domain.Utils.Coordinates;
-import database.DatabaseConnection;
+import Implementation.database.DatabaseConnection;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -277,6 +277,7 @@ public class HealthcareProfessionalCatalog {
             SELECT
                 a.appointmentID,
                 a.medicalService,
+                a.referralType,
                 a.status,
                 a.arrivalTime,
                 p.patientID,
@@ -314,13 +315,16 @@ public class HealthcareProfessionalCatalog {
                             ? null
                             : LocalTime.parse(arrivalValue);
 
+                    String referralValue = result.getString("referralType");
+                    Specialties referralType = referralValue == null ? null : Specialties.valueOf(referralValue);
                     Appointment appointment = new Appointment(
                             result.getString("medicalService"),
                             UUID.fromString(result.getString("appointmentID")),
                             AppointmentStatus.valueOf(result.getString("status")),
                             arrivalTime,
                             slot,
-                            patient
+                            patient,
+                            referralType
                     );
 
                     slot.addAppointment(appointment);
