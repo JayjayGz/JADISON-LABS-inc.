@@ -1,4 +1,4 @@
-package database;
+package Implementation.database;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -8,7 +8,7 @@ import java.sql.Statement;
 public class DatabaseConnection {
 
     public static Connection connect() throws SQLException {
-        String url = "jdbc:sqlite:database/SOEN342ProjectDB.db";
+        String url = "jdbc:sqlite:Implementation/database/SOEN342ProjectDB.db";
         Connection connection = DriverManager.getConnection(url);
         try{
             try (Statement statement = connection.createStatement()) {
