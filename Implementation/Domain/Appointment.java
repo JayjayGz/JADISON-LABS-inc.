@@ -13,29 +13,41 @@ public class Appointment {
     private LocalTime arrivalTime;
     private TimeSlot timeSlot;
     private final Patient patient;
+    private final Specialties referralType;
 
     // Constructor for importing csv data
     public Appointment(String medicalService, UUID appointmentID, AppointmentStatus appointmentStatus, LocalTime arrivalTime, TimeSlot timeSlot, Patient patient) {
+        this(medicalService, appointmentID, appointmentStatus, arrivalTime, timeSlot, patient, null);
+    }
+
+    public Appointment(String medicalService, UUID appointmentID, AppointmentStatus appointmentStatus,
+                       LocalTime arrivalTime, TimeSlot timeSlot, Patient patient, Specialties referralType) {
         this.medicalService = medicalService;
         this.appointmentID = appointmentID;
         this.status = appointmentStatus;
         this.arrivalTime = arrivalTime;
         this.timeSlot = timeSlot;
         this.patient = patient;
+        this.referralType = referralType;
     }
 
     // Constructor for making an appointment; starts as requested with no arrival time yet
     public Appointment(String medicalService, TimeSlot timeSlot, Patient patient) {
-        this.medicalService = medicalService;
-        this.patient = patient;
-        this.appointmentID = UUID.randomUUID();
-        this.status = AppointmentStatus.REQUESTED;
-        this.timeSlot = Objects.requireNonNull(timeSlot);
+        this(medicalService, timeSlot, patient, null);
+    }
+
+    public Appointment(String medicalService, TimeSlot timeSlot, Patient patient, Specialties referralType) {
+        this(medicalService, UUID.randomUUID(), AppointmentStatus.REQUESTED, null,
+                Objects.requireNonNull(timeSlot), patient, referralType);
     }
 
     //getters
     public String getMedicalService(){
         return this.medicalService;
+    }
+
+    public Specialties getReferralType() {
+        return referralType;
     }
 
     public AppointmentStatus getStatus(){
