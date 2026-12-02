@@ -29,6 +29,14 @@ public class HealthcareProfessional {
         this.schedule = new Schedule(this.professionalID);
     }
 
+    public HealthcareProfessional(UUID professionalID, String firstName, String lastName, Specialties specialty) {
+        this.firstName = firstName;
+        this.lastName = lastName;
+        this.professionalID = professionalID;
+        this.specialties = specialty;
+        this.schedule = new Schedule(this.professionalID);
+    }
+
     //getters
     public String getFirstName(){
         return this.firstName;

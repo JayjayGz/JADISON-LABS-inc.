@@ -26,6 +26,8 @@ public class ClinicMenu {
                     1. Add a clinic
                     2. Search for a clinic
                     3. List all clinics
+                    4. Import availability from CSV
+                    5. Export availability from CSV
                     0. Back
                     """);
 
@@ -35,6 +37,8 @@ public class ClinicMenu {
                 case "1" -> addClinic();
                 case "2" -> searchClinic();
                 case "3" -> listClinics();
+                case "4" -> importAvailability();
+                case "5" -> exportAvailability();
                 case "0" -> {
                     return;
                 }
@@ -134,6 +138,50 @@ public class ClinicMenu {
 
         if (selected != null) {
             runSelectedClinicMenu(selected);
+        }
+    }
+
+    private void importAvailability() {
+        System.out.print("CSV file path or write the name of the file for the current directory (Enter to cancel): ");
+        String filePath = sc.nextLine().trim();
+
+        if (filePath.isEmpty()) {
+            return;
+        }
+
+        try {
+            controller.importAvailability(filePath);
+            System.out.println("Import processing finished. Check any skipped-line messages.");
+        } catch (RuntimeException e) {
+            System.out.println("Import failed: " + e.getMessage());
+        }
+    }
+
+    private void exportAvailability() {
+        System.out.print("Destination CSV path or write the name of the file for the current directory (Enter to cancel): ");
+        String filePath = sc.nextLine().trim();
+
+        if (filePath.isEmpty()) {
+            return;
+        }
+
+        try {
+            if (java.nio.file.Files.exists(java.nio.file.Path.of(filePath))) {
+
+                System.out.print("File already exists. Overwrite? (yes/no): ");
+
+                if (!sc.nextLine().trim().equalsIgnoreCase("yes")) {
+                    System.out.println("Export cancelled.");
+                    return;
+                }
+            }
+
+            controller.exportAvailability(filePath);
+
+            System.out.println("Availability for all clinics exported to: " + filePath);
+
+        } catch (RuntimeException e) {
+            System.out.println("Export failed: " + e.getMessage());
         }
     }
 

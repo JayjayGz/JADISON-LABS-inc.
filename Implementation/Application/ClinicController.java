@@ -10,9 +10,22 @@ import java.util.UUID;
 
 public class ClinicController {
     private final ClinicCatalog clinicCatalog;
+    private final AvailabilityFileManager fileManager;
 
-    public ClinicController(ClinicCatalog clinicCatalog) {
+    public ClinicController(
+            ClinicCatalog clinicCatalog,
+            AvailabilityFileManager fileManager
+    ) {
         this.clinicCatalog = clinicCatalog;
+        this.fileManager = fileManager;
+    }
+
+    public void importAvailability(String filePath) {
+        fileManager.importAvailability(filePath);
+    }
+
+    public void exportAvailability(String filePath) {
+        fileManager.exportAvailability(filePath);
     }
 
     public Clinic addClinic(String name, double latitude, double longitude) {

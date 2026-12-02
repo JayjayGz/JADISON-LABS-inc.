@@ -41,22 +41,19 @@ public class AvailabilityFileManager {
                 try {
                     String[] data = line.split(",", -1);
 
-                    if (data.length != 7) {
-                        throw new IllegalArgumentException("Expected 7 columns.");
+                    if (data.length != 8) {
+                        throw new IllegalArgumentException("Expected 8 columns.");
                     }
 
-                    String firstName = data[0].trim();
-                    String lastName = data[1].trim();
-                    Specialties specialty = Specialties.valueOf(data[2].trim());
-                    LocalDate date = LocalDate.parse(data[3].trim());
-                    LocalTime startTime = LocalTime.parse(data[4].trim());
-                    LocalTime endTime = LocalTime.parse(data[5].trim());
+                    UUID professionalID = UUID.fromString(data[0].trim());
+                    String firstName = data[1].trim();
+                    String lastName = data[2].trim();
+                    Specialties specialty = Specialties.valueOf(data[3].trim());
+                    LocalDate date = LocalDate.parse(data[4].trim());
+                    LocalTime startTime = LocalTime.parse(data[5].trim());
+                    LocalTime endTime = LocalTime.parse(data[6].trim());
+                    UUID clinicID = UUID.fromString(data[7].trim());
 
-                    if (firstName.isBlank() || lastName.isBlank()) {
-                        throw new IllegalArgumentException("Name cannot be empty.");
-                    }
-
-                    UUID clinicID = UUID.fromString(data[6].trim());
                     Clinic clinic = clinicCatalog.findByID(clinicID);
 
                     if (clinic == null) {
@@ -75,18 +72,27 @@ public class AvailabilityFileManager {
                     // Look up if professional already exists
                     HealthcareProfessional professional = professionalCatalog.getAll()
                             .stream()
-                            .filter(p -> p.getFirstName().equalsIgnoreCase(firstName) && p.getLastName().equalsIgnoreCase(lastName))
+                            .filter(p -> professionalID.equals(p.getProfessionalID()))
                             .findFirst()
                             .orElse(null);
 
                     // If professional is not there, add it to the catalog
                     if (professional == null) {
-                        professional = new HealthcareProfessional(firstName, lastName, specialty);
+                        professional = new HealthcareProfessional(professionalID, firstName, lastName, specialty);
                         professional.getSchedule().addTimeSlot(timeSlot);
                         professionalCatalog.add(professional);
                     } else {
+                        boolean alreadyExists = professional.getSchedule().getTimeSlots().stream()
+                                .anyMatch(slot -> clinicID.equals(slot.getClinicID())
+                                        && timeSlot.getStartDateTime().equals(slot.getStartDateTime())
+                                        && timeSlot.getEndDateTime().equals(slot.getEndDateTime()));
+
+                        if (alreadyExists) {
+                            continue;
+                        }
+
                         professional.getSchedule().addTimeSlot(timeSlot);
-                        professionalCatalog.addTimeSlots(professional.getProfessionalID(), List.of(timeSlot));
+                        professionalCatalog.addTimeSlots(professionalID, List.of(timeSlot));
                     }
                 } catch (IllegalArgumentException | DateTimeParseException e) {
                     System.out.println("Skipped line " + lineNumber + ": " + e.getMessage());
@@ -94,34 +100,23 @@ public class AvailabilityFileManager {
             }
 
         }
-        catch (IOException e){
-            System.out.println("Error reading the file: " + e.getMessage());
+        catch (IOException e) {
+            throw new IllegalStateException("Could not read CSV file: " + e.getMessage(), e);
         }
     }
 
 
-    public void exportAvailability(String filePath, String clinicID) {
+    public void exportAvailability(String filePath) {
         try{
-            UUID id = UUID.fromString(clinicID);
-            Clinic clinic = clinicCatalog.findByID(id);
-
-            if (clinic == null) {
-                throw new IllegalArgumentException("Clinic not found: " + id);
-            }
-
             try (BufferedWriter writer = new BufferedWriter(new FileWriter(filePath))) {
-                writer.write("firstName,lastName,specialty,date,start,end,clinicID");
+                writer.write("professionalID,firstName,lastName,specialty,date,start,end,clinicID");
                 writer.newLine();
 
                 for (HealthcareProfessional hp : professionalCatalog.getAll()) {
                     for (TimeSlot slot : hp.getSchedule().getTimeSlots()) {
-
-                        if (!slot.getClinicID().equals(id)) {
-                            continue;
-                        }
-
                         writer.write(
-                                hp.getFirstName() + ","
+                                hp.getProfessionalID() + "," +
+                                    hp.getFirstName() + ","
                                         + hp.getLastName() + ","
                                         + hp.getSpecialty().name() + ","
                                         + slot.getStartDateTime().toLocalDate() + ","
@@ -135,9 +130,7 @@ public class AvailabilityFileManager {
             }
 
         } catch (IOException e) {
-            System.out.println("Error exporting CSV: " + e.getMessage());
-        } catch (IllegalArgumentException e) {
-            System.out.println("Cannot export: " + e.getMessage());
-        }
+        throw new IllegalStateException("Could not export CSV file: " + e.getMessage(), e);
+    }
     }
 }
