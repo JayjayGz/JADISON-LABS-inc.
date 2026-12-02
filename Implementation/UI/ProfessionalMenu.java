@@ -120,10 +120,11 @@ public class ProfessionalMenu {
                     2. View schedule
                     3. Add availability
                     4. View appointments
+                    5. Export calendar
                     0. Back
                     """);
 
-            switch (selection.readChoice(4)) {
+            switch (selection.readChoice(5)) {
                 case 1 -> {
                     System.out.println("ID: " + professional.getProfessionalID());
                     System.out.println("Name: " + professional.getFirstName() + " " + professional.getLastName());
@@ -132,6 +133,7 @@ public class ProfessionalMenu {
                 case 2 -> viewSchedule(professional);
                 case 3 -> addAvailability(professionalID);
                 case 4 -> appointmentMenu.selectAppointment(appointmentController.getProfessionalAppointments(professionalID));
+                case 5 -> appointmentMenu.exportProfessionalCalendar(professionalID);
                 case 0 -> {
                     return;
                 }

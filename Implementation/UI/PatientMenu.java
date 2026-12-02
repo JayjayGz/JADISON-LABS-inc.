@@ -127,14 +127,16 @@ public class PatientMenu {
             System.out.println("""
                     1. View details
                     2. View appointments
-                    2. Schedule an appointment
+                    3. Schedule an appointment
+                    4. Export calendar
                     0. Back
                     """);
 
-            switch (selection.readChoice(3)) {
+            switch (selection.readChoice(4)) {
                 case 1 -> viewDetails(patient);
                 case 2 -> appointmentMenu.selectAppointment(appointmentController.getPatientAppointments(patientID));
                 case 3 -> scheduleAppointment(patient);
+                case 4 -> appointmentMenu.exportPatientCalendar(patientID);
                 case 0 -> {
                     return;
                 }
@@ -228,6 +230,9 @@ public class PatientMenu {
             }
         } while (medicalService.isBlank());
 
+        Specialties referralType = appointmentMenu.selectReferralType(
+                "Select the specialty requested by the referral (0 to skip):"
+        );
 
         System.out.print("Book this appointment? (yes/no): ");
 
@@ -236,12 +241,13 @@ public class PatientMenu {
             return;
         }
 
-        Appointment result = appointmentController.scheduleAppointment(
+        appointmentController.scheduleAppointment(
                 patient,
                 professional.getProfessionalID(),
                 clinic.getClinicID(),
                 selectedSlot.getStartDateTime(),
-                medicalService
+                medicalService,
+                referralType
         );
 
         System.out.println("Appointment booked successfully.");

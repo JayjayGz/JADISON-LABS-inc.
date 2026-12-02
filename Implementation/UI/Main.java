@@ -5,8 +5,10 @@ import Implementation.Application.ClinicController;
 import Implementation.Application.PatientController;
 import Implementation.Application.ProfessionalController;
 import Implementation.Catalog.*;
-import Implementation.Domain.*;
-import database.DatabaseInitializer;
+import Implementation.Infrastructure.ICalendarExportGateway;
+import Implementation.database.DatabaseInitializer;
+import java.time.Clock;
+import java.time.ZoneId;
 import java.util.*;
 
 public class Main {
@@ -19,7 +21,10 @@ public class Main {
         AppointmentCatalog appointments = new AppointmentCatalog();
 
         try (Scanner sc = new Scanner(System.in)) {
-            AppointmentController appointmentController = new AppointmentController(professionals, clinics, appointments);
+            Clock clinicClock = Clock.system(ZoneId.of("America/Toronto"));
+            AppointmentController appointmentController = new AppointmentController(
+                    professionals, clinics, appointments, new ICalendarExportGateway(), clinicClock
+            );
             ClinicController clinicController = new ClinicController(clinics);
             ProfessionalController professionalController = new ProfessionalController(professionals);
             PatientController patientController = new PatientController(patients);
@@ -32,7 +37,7 @@ public class Main {
 
             PatientMenu patientMenu = new PatientMenu(sc, patientController, professionalController,  appointmentController, appointmentMenu);
 
-            MainMenu mainMenu = new MainMenu(sc, clinicMenu, professionalMenu, patientMenu);
+            MainMenu mainMenu = new MainMenu(sc, clinicMenu, professionalMenu, patientMenu, appointmentMenu);
 
             mainMenu.run();
         }

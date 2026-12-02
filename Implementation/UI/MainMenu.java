@@ -7,12 +7,15 @@ public class MainMenu {
     private final ClinicMenu clinicMenu;
     private final ProfessionalMenu professionalMenu;
     private final PatientMenu patientMenu;
+    private final AppointmentMenu appointmentMenu;
 
-    public MainMenu(Scanner sc, ClinicMenu clinicMenu, ProfessionalMenu professionalMenu, PatientMenu patientMenu) {
+    public MainMenu(Scanner sc, ClinicMenu clinicMenu, ProfessionalMenu professionalMenu,
+                    PatientMenu patientMenu, AppointmentMenu appointmentMenu) {
         this.sc = sc;
         this.clinicMenu = clinicMenu;
         this.professionalMenu = professionalMenu;
         this.patientMenu = patientMenu;
+        this.appointmentMenu = appointmentMenu;
     }
 
     public void run() {
@@ -23,15 +26,20 @@ public class MainMenu {
                     1. Clinic management
                     2. Professional management
                     3. Patient management
+                    4. Export calendar by referral type
                     0. Exit
                     """);
 
             System.out.print("Choose an option: ");
+            if (!sc.hasNextLine()) {
+                return;
+            }
 
             switch (sc.nextLine().trim()) {
                 case "1" -> clinicMenu.run();
                 case "2" -> professionalMenu.run();
                 case "3" -> patientMenu.run();
+                case "4" -> appointmentMenu.exportReferralCalendar();
                 case "0" -> {
                     return;
                 }
