@@ -1,23 +1,43 @@
 package Implementation.Application;
 
 import Implementation.Catalog.ClinicCatalog;
+import Implementation.Catalog.ResourceCatalog;
 import Implementation.Domain.Clinic;
+import Implementation.Domain.ClinicResource;
 import Implementation.Domain.Utils.Coordinates;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.time.Clock;
+import java.time.LocalDateTime;
 
 public class ClinicController {
     private final ClinicCatalog clinicCatalog;
     private final AvailabilityFileManager fileManager;
+    private final ResourceCatalog resources = new ResourceCatalog();
+    private final Clock clinicClock;
 
     public ClinicController(
             ClinicCatalog clinicCatalog,
             AvailabilityFileManager fileManager
     ) {
+        this(clinicCatalog, fileManager, Clock.systemDefaultZone());
+    }
+
+    public ClinicController(ClinicCatalog clinicCatalog, AvailabilityFileManager fileManager, Clock clinicClock) {
         this.clinicCatalog = clinicCatalog;
         this.fileManager = fileManager;
+        this.clinicClock = clinicClock;
+    }
+
+    public Map<ClinicResource, Integer> getResourceCapacities(UUID clinicID) {
+        return resources.getCapacities(clinicID);
+    }
+
+    public void setResourceCapacity(UUID clinicID, ClinicResource resource, int capacity) {
+        resources.setCapacity(clinicID, resource, capacity, LocalDateTime.now(clinicClock));
     }
 
     public void importAvailability(String filePath) {

@@ -8,14 +8,16 @@ public class MainMenu {
     private final ProfessionalMenu professionalMenu;
     private final PatientMenu patientMenu;
     private final AppointmentMenu appointmentMenu;
+    private final WaitlistMenu waitlistMenu;
 
     public MainMenu(Scanner sc, ClinicMenu clinicMenu, ProfessionalMenu professionalMenu,
-                    PatientMenu patientMenu, AppointmentMenu appointmentMenu) {
+                    PatientMenu patientMenu, AppointmentMenu appointmentMenu, WaitlistMenu waitlistMenu) {
         this.sc = sc;
         this.clinicMenu = clinicMenu;
         this.professionalMenu = professionalMenu;
         this.patientMenu = patientMenu;
         this.appointmentMenu = appointmentMenu;
+        this.waitlistMenu = waitlistMenu;
     }
 
     public void run() {
@@ -27,6 +29,7 @@ public class MainMenu {
                     2. Professional management
                     3. Patient management
                     4. Export calendar by referral type
+                    5. Staff waitlist
                     0. Exit
                     """);
 
@@ -40,6 +43,7 @@ public class MainMenu {
                 case "2" -> professionalMenu.run();
                 case "3" -> patientMenu.run();
                 case "4" -> appointmentMenu.exportReferralCalendar();
+                case "5" -> waitlistMenu.runStaff();
                 case "0" -> {
                     return;
                 }

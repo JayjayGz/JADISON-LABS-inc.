@@ -10,7 +10,6 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
@@ -22,6 +21,7 @@ public class AppointmentMenu {
     private final SelectionHelper selection;
 
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu 'at' H:mm", Locale.ENGLISH);
+    private static final DateTimeFormatter ARRIVAL_TIME = DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH);
 
     public AppointmentMenu(Scanner sc, AppointmentController controller, ProfessionalController professionalController) {
         this.sc = sc;
@@ -93,7 +93,7 @@ public class AppointmentMenu {
                 appointments,
                 a -> a.getTimeSlot().getStartDateTime().format(DATE_TIME)
                         + " — " + a.getMedicalService()
-                        + " — " + a.getStatus()
+                        + " — " + displayStatus(a)
                         + " — " + a.getAppointmentID()
         );
 
@@ -117,23 +117,25 @@ public class AppointmentMenu {
                     "\nAppointment: "
                             + appointment.getTimeSlot()
                             .getStartDateTime().format(DATE_TIME)
-                            + " — " + appointment.getStatus()
+                            + " — " + displayStatus(appointment)
             );
 
-            boolean cancelled =
-                    appointment.getStatus() == AppointmentStatus.CANCELLED;
+            boolean open = appointment.isOpen();
 
             System.out.println("1. View details");
 
-            if (!cancelled) {
+            if (open) {
                 System.out.println("2. Confirm appointment");
                 System.out.println("3. Cancel appointment");
                 System.out.println("4. Reschedule appointment");
+                System.out.println(appointment.canRegisterArrival()
+                        ? "5. Register arrival"
+                        : "5. Finalize appointment");
             }
 
             System.out.println("0. Back");
 
-            int choice = selection.readChoice(cancelled ? 1 : 4);
+            int choice = selection.readChoice(open ? 5 : 1);
 
             try {
                 switch (choice) {
@@ -159,12 +161,28 @@ public class AppointmentMenu {
 
                     case 4 -> rescheduleAppointment(appointment);
 
+                    case 5 -> registerArrivalOrFinalize(appointment);
+
                     case 0 -> {
                         return;
                     }
                 }
             } catch (RuntimeException e) {
                 System.out.println("Operation failed: " + e.getMessage());
+            }
+        }
+    }
+
+    private void registerArrivalOrFinalize(Appointment appointment) {
+        UUID appointmentID = appointment.getAppointmentID();
+        if (appointment.canRegisterArrival()) {
+            controller.registerPatientArrival(appointmentID);
+            System.out.println("Arrival registered.");
+        } else {
+            System.out.print("Additional notes (Enter to finalize without notes): ");
+            if (sc.hasNextLine()) {
+                controller.finalizeAppointment(appointmentID, sc.nextLine());
+                System.out.println("Appointment finalized.");
             }
         }
     }
@@ -193,8 +211,10 @@ public class AppointmentMenu {
         }
 
         LocalDate startDate = LocalDate.now();
+        String medicalService = appointment.getMedicalService();
 
-        List<Clinic> clinics = controller.requestAvailableClinics(professional.getProfessionalID(), startDate);
+        List<Clinic> clinics = controller.requestAvailableClinics(
+                professional.getProfessionalID(), startDate, medicalService, appointmentID);
 
         if (clinics.isEmpty()) {
             System.out.println("This professional has no future availability.");
@@ -207,13 +227,8 @@ public class AppointmentMenu {
             return;
         }
 
-        LocalDateTime now = LocalDateTime.now();
-
-        List<TimeSlot> slots = controller.requestAvailability(professional.getProfessionalID(), clinic.getClinicID(), startDate)
-                .stream()
-                .filter(slot -> slot.getStartDateTime().isAfter(now))
-                .sorted(Comparator.comparing(TimeSlot::getStartDateTime))
-                .toList();
+        List<TimeSlot> slots = controller.requestAvailability(
+                professional.getProfessionalID(), clinic.getClinicID(), startDate, medicalService, appointmentID);
 
         TimeSlot selectedSlot = selection.select(
                 "Select a new appointment time:",
@@ -243,6 +258,11 @@ public class AppointmentMenu {
         System.out.println("Patient: " + appointment.getPatient().getFirstName() + " " + appointment.getPatient().getLastName());
 
         System.out.println("Service: " + appointment.getMedicalService());
+        Set<ClinicResource> reservations = controller.getReservedResources(appointment.getAppointmentID());
+        if (!reservations.isEmpty()) {
+            List<String> labels = reservations.stream().map(ClinicResource::label).toList();
+            System.out.println("Resources: " + String.join(", ", labels));
+        }
         Referral referral = appointment.getReferral();
 
         if (referral == null) {
@@ -261,11 +281,22 @@ public class AppointmentMenu {
             }
         }
 
-        System.out.println("Status: " + appointment.getStatus());
+        System.out.println("Status: " + displayStatus(appointment));
+        if (appointment.getArrivalTime() != null) {
+            System.out.println("Arrival: " + appointment.getArrivalTime().format(ARRIVAL_TIME));
+        }
+        if (appointment.getAdditionalNotes() != null) {
+            System.out.println("Additional notes: " + appointment.getAdditionalNotes());
+        }
 
         System.out.println("Start: " + appointment.getTimeSlot().getStartDateTime().format(DATE_TIME));
         System.out.println("End: " + appointment.getTimeSlot().getEndDateTime().format(DATE_TIME));
 
         System.out.println("Clinic ID: " + appointment.getTimeSlot().getClinicID());
+    }
+
+    private String displayStatus(Appointment appointment) {
+        String status = appointment.getStatus().name();
+        return appointment.isFinalized() ? status + " (finalized)" : status;
     }
 }

@@ -2,8 +2,10 @@ package Implementation.UI;
 
 import Implementation.Application.ClinicController;
 import Implementation.Domain.Clinic;
+import Implementation.Domain.ClinicResource;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 public class ClinicMenu {
@@ -28,6 +30,7 @@ public class ClinicMenu {
                     3. List all clinics
                     4. Import availability from CSV
                     5. Export availability from CSV
+                    6. Resources
                     0. Back
                     """);
 
@@ -39,10 +42,43 @@ public class ClinicMenu {
                 case "3" -> listClinics();
                 case "4" -> importAvailability();
                 case "5" -> exportAvailability();
+                case "6" -> manageResources();
                 case "0" -> {
                     return;
                 }
                 default -> System.out.println("Invalid choice.");
+            }
+        }
+    }
+
+    private void manageResources() {
+        Clinic clinic = selection.selectClinic(controller.getAllClinics());
+        if (clinic == null) {
+            return;
+        }
+        while (true) {
+            try {
+                Map<ClinicResource, Integer> capacities = controller.getResourceCapacities(clinic.getClinicID());
+                ClinicResource resource = selection.select("Resources at " + clinic.getName() + ":",
+                        List.of(ClinicResource.values()),
+                        item -> item.label() + " (capacity " + capacities.getOrDefault(item, 0) + ")");
+                if (resource == null) {
+                    return;
+                }
+                String range = resource.maximumCapacity() == 1 ? "0 or 1" : "a non-negative whole number";
+                System.out.print("Capacity for " + resource.label() + " (" + range + ", Enter to skip): ");
+                if (!sc.hasNextLine()) {
+                    return;
+                }
+                String input = sc.nextLine().trim();
+                if (!input.isEmpty()) {
+                    controller.setResourceCapacity(clinic.getClinicID(), resource, Integer.parseInt(input));
+                    System.out.println("Capacity updated.");
+                }
+            } catch (NumberFormatException e) {
+                System.out.println("Enter a whole number for capacity.");
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                System.out.println("Could not update resources: " + e.getMessage());
             }
         }
     }

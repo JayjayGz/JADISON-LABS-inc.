@@ -279,6 +279,8 @@ public class HealthcareProfessionalCatalog {
                 a.referralID,
                 a.status,
                 a.arrivalTime,
+                a.additionalNotes,
+                a.finalized,
                 p.patientID,
                 p.firstName,
                 p.lastName,
@@ -328,7 +330,9 @@ public class HealthcareProfessionalCatalog {
                             arrivalTime,
                             slot,
                             patient,
-                            referral
+                            referral,
+                            result.getString("additionalNotes"),
+                            result.getBoolean("finalized")
                     );
 
                     slot.addAppointment(appointment);
