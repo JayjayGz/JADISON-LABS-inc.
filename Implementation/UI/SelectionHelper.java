@@ -2,11 +2,13 @@ package Implementation.UI;
 
 import Implementation.Domain.Clinic;
 import Implementation.Domain.HealthcareProfessional;
+import Implementation.Domain.MedicalService;
 import Implementation.Domain.Patient;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
 import java.util.function.Function;
@@ -86,6 +88,26 @@ public class SelectionHelper {
                 p -> p.getFirstName() + " " + p.getLastName()
                         + " — " + p.getPatientID()
         );
+    }
+
+    public String selectMedicalService() {
+        String otherService = "Other service";
+        List<String> services = new ArrayList<>();
+        for (MedicalService service : MedicalService.values()) {
+            services.add(service.label());
+        }
+        services.add(otherService);
+        String selected = select("Select a medical service:", services, service -> service);
+        if (!otherService.equals(selected)) {
+            return selected;
+        }
+
+        System.out.print("Medical service name (Enter to cancel): ");
+        if (!sc.hasNextLine()) {
+            return null;
+        }
+        String name = sc.nextLine().trim();
+        return name.isBlank() ? null : name;
     }
 
     public LocalDate readDate() {
