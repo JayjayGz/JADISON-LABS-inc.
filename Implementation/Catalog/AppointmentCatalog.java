@@ -11,8 +11,11 @@ import java.time.LocalTime;
 import java.util.*;
 
 public class AppointmentCatalog {
-    private final List<Appointment> appointments = new ArrayList<>();
+    private final ReferralCatalog referralCatalog;
 
+    public AppointmentCatalog(ReferralCatalog referralCatalog) {
+        this.referralCatalog = Objects.requireNonNull(referralCatalog);
+    }
     public void addAppointment(Appointment appointment, UUID professionalID) {
         if (appointment == null || professionalID == null) {
             throw new IllegalArgumentException("Appointment and professional ID cannot be null.");
@@ -21,7 +24,10 @@ public class AppointmentCatalog {
             SELECT timeSlotID FROM TimeSlot WHERE professionalID = ? AND clinicID = ? AND startDateTime = ? AND endDateTime = ?
             """;
         String insertSQL = """
-            INSERT INTO Appointment (appointmentID, patientID, timeSlotID, medicalService, status, arrivalTime, referralType)
+            INSERT INTO Appointment (
+                appointmentID, patientID, timeSlotID, medicalService,
+                status, arrivalTime, referralID
+            )
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """;
 
@@ -56,8 +62,8 @@ public class AppointmentCatalog {
                 } else {
                     statement.setString(6, appointment.getArrivalTime().toString());
                 }
-                Specialties referralType = appointment.getReferralType();
-                statement.setString(7, referralType == null ? null : referralType.name());
+
+                bindReferral(statement, 7, appointment.getReferral());
                 statement.executeUpdate();
                 System.out.println("The appointment was added successfully!");
             }
@@ -73,10 +79,9 @@ public class AppointmentCatalog {
                 a.appointmentID,
                 a.patientID,
                 a.medicalService,
-                a.referralType,
+                a.referralID,
                 a.status,
                 a.arrivalTime,
-                t.professionalID,
                 t.clinicID,
                 t.startDateTime,
                 t.endDateTime
@@ -100,8 +105,14 @@ public class AppointmentCatalog {
                     UUID id = UUID.fromString(result.getString("appointmentID"));
                     UUID patientID = UUID.fromString(result.getString("patientID"));
                     String medicalService = result.getString("medicalService");
-                    String referralValue = result.getString("referralType");
-                    Specialties referralType = referralValue == null ? null : Specialties.valueOf(referralValue);
+
+                    String referralID = result.getString("referralID");
+                    Referral referral = null;
+
+                    if (referralID != null) {
+                        referral = referralCatalog.findByID(UUID.fromString(referralID));
+                    }
+
                     AppointmentStatus status = AppointmentStatus.valueOf(result.getString("status"));
                     String arrivalValue = result.getString("arrivalTime");
                     LocalTime arrivalTime = arrivalValue == null ? null : LocalTime.parse(arrivalValue);
@@ -113,7 +124,7 @@ public class AppointmentCatalog {
                     Clinic clinic = findClinic(connection, clinicID);
                     TimeSlot timeSlot = new TimeSlot(startDateTime, endDateTime, clinic);
 
-                    Appointment appointment = new Appointment(medicalService, id, status, arrivalTime, timeSlot, patient, referralType);
+                    Appointment appointment = new Appointment(medicalService, id, status, arrivalTime, timeSlot, patient, referral);
 
                     timeSlot.addAppointment(appointment);
                     patient.addAppointment(appointment);
@@ -221,17 +232,25 @@ public class AppointmentCatalog {
         return List.copyOf(appointments);
     }
 
-    public void updateReferralType(UUID appointmentID, Specialties referralType) {
-        String sql = "UPDATE Appointment SET referralType = ? WHERE appointmentID = ?";
+    public void updateReferral(UUID appointmentID, Referral referral) {
+        String sql = """
+            UPDATE Appointment
+            SET referralID = ?
+            WHERE appointmentID = ?
+            """;
+
         try (Connection connection = DatabaseConnection.connect();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, referralType == null ? null : referralType.name());
+
+            bindReferral(statement, 1, referral);
             statement.setString(2, appointmentID.toString());
+
             if (statement.executeUpdate() == 0) {
-                throw new IllegalArgumentException("Appointment not found: " + appointmentID);
+                throw new IllegalArgumentException(
+                        "Appointment not found: " + appointmentID);
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("Could not update referral type.", e);
+            throw new IllegalStateException("Could not update appointment referral.", e);
         }
     }
 
@@ -334,6 +353,15 @@ public class AppointmentCatalog {
 
         } catch (SQLException e) {
             throw new IllegalStateException("Could not save rescheduled appointment.", e);
+        }
+    }
+
+    private void bindReferral(PreparedStatement statement, int index, Referral referral)
+            throws SQLException {
+        if (referral == null) {
+            statement.setNull(index, Types.VARCHAR);
+        } else {
+            statement.setString(index, referral.getReferralID().toString());
         }
     }
 }

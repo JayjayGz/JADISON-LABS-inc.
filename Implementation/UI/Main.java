@@ -1,9 +1,6 @@
 package Implementation.UI;
 
-import Implementation.Application.AppointmentController;
-import Implementation.Application.ClinicController;
-import Implementation.Application.PatientController;
-import Implementation.Application.ProfessionalController;
+import Implementation.Application.*;
 import Implementation.Catalog.*;
 import Implementation.Infrastructure.ICalendarExportGateway;
 import Implementation.database.DatabaseInitializer;
@@ -19,14 +16,17 @@ public class Main {
         ClinicCatalog clinics = new ClinicCatalog();
         HealthcareProfessionalCatalog professionals = new HealthcareProfessionalCatalog();
         PatientCatalog patients = new PatientCatalog();
-        AppointmentCatalog appointments = new AppointmentCatalog();
+        ReferralCatalog referrals = new ReferralCatalog(professionals);
+        AppointmentCatalog appointments= new AppointmentCatalog(referrals);
 
         try (Scanner sc = new Scanner(System.in)) {
             Clock clinicClock = Clock.system(ZoneId.of("America/Toronto"));
             AppointmentController appointmentController = new AppointmentController(
-                    professionals, clinics, appointments, new ICalendarExportGateway(), clinicClock
+                    professionals, clinics, appointments, new ICalendarExportGateway(), clinicClock, referrals
             );
-            ClinicController clinicController = new ClinicController(clinics);
+            AvailabilityFileManager fileManager = new AvailabilityFileManager(professionals, clinics);
+
+            ClinicController clinicController = new ClinicController(clinics, fileManager);
             ProfessionalController professionalController = new ProfessionalController(professionals);
             PatientController patientController = new PatientController(patients);
 

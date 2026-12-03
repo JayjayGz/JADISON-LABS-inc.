@@ -13,32 +13,22 @@ public class Appointment {
     private LocalTime arrivalTime;
     private TimeSlot timeSlot;
     private final Patient patient;
-    private final Specialties referralType;
+    private Referral referral;
 
-    // Constructor for importing csv data
-    public Appointment(String medicalService, UUID appointmentID, AppointmentStatus appointmentStatus, LocalTime arrivalTime, TimeSlot timeSlot, Patient patient) {
-        this(medicalService, appointmentID, appointmentStatus, arrivalTime, timeSlot, patient, null);
-    }
-
-    public Appointment(String medicalService, UUID appointmentID, AppointmentStatus appointmentStatus,
-                       LocalTime arrivalTime, TimeSlot timeSlot, Patient patient, Specialties referralType) {
+    // Load an existing appointment from the database.
+    public Appointment(String medicalService, UUID appointmentID, AppointmentStatus appointmentStatus, LocalTime arrivalTime, TimeSlot timeSlot, Patient patient, Referral referral) {
         this.medicalService = medicalService;
         this.appointmentID = appointmentID;
         this.status = appointmentStatus;
         this.arrivalTime = arrivalTime;
         this.timeSlot = timeSlot;
         this.patient = patient;
-        this.referralType = referralType;
+        this.referral = referral;
     }
 
-    // Constructor for making an appointment; starts as requested with no arrival time yet
-    public Appointment(String medicalService, TimeSlot timeSlot, Patient patient) {
-        this(medicalService, timeSlot, patient, null);
-    }
-
-    public Appointment(String medicalService, TimeSlot timeSlot, Patient patient, Specialties referralType) {
-        this(medicalService, UUID.randomUUID(), AppointmentStatus.REQUESTED, null,
-                Objects.requireNonNull(timeSlot), patient, referralType);
+    // Book an appointment with an optional referral.
+    public Appointment(String medicalService, TimeSlot timeSlot, Patient patient, Referral referral) {
+        this(medicalService, UUID.randomUUID(), AppointmentStatus.REQUESTED, null, Objects.requireNonNull(timeSlot), patient, referral);
     }
 
     //getters
@@ -47,7 +37,7 @@ public class Appointment {
     }
 
     public Specialties getReferralType() {
-        return referralType;
+        return referral == null ? null : referral.getRequestedSpecialty();
     }
 
     public AppointmentStatus getStatus(){
@@ -67,8 +57,12 @@ public class Appointment {
     }
 
     public Patient getPatient() {
-    return this.patient;
-}
+        return this.patient;
+    }
+
+    public Referral getReferral() {
+        return referral;
+    }
 
     //setters
     public void setMedicalService(String medicalService) {
@@ -77,6 +71,10 @@ public class Appointment {
 
     public void setArrivalTime(LocalTime arrivalTime) {
         this.arrivalTime = arrivalTime;
+    }
+
+    public void setReferral(Referral referral) {
+        this.referral = referral;
     }
 
     public void confirmAppointment() {

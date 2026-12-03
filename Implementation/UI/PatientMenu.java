@@ -1,7 +1,6 @@
 package Implementation.UI;
 
 import Implementation.Application.AppointmentController;
-import Implementation.Application.ClinicController;
 import Implementation.Application.PatientController;
 import Implementation.Application.ProfessionalController;
 import Implementation.Domain.*;
@@ -129,19 +128,119 @@ public class PatientMenu {
                     2. View appointments
                     3. Schedule an appointment
                     4. Export calendar
+                    5. Make a referral
+                    6. View Referrals
                     0. Back
                     """);
 
-            switch (selection.readChoice(4)) {
+            switch (selection.readChoice(6)) {
                 case 1 -> viewDetails(patient);
                 case 2 -> appointmentMenu.selectAppointment(appointmentController.getPatientAppointments(patientID));
                 case 3 -> scheduleAppointment(patient);
                 case 4 -> appointmentMenu.exportPatientCalendar(patientID);
+                case 5 -> makeReferral(patient);
+                case 6 -> viewReferrals(patient);
                 case 0 -> {
                     return;
                 }
             }
         }
+    }
+
+    private void makeReferral(Patient patient) {
+        List<HealthcareProfessional> professionals =
+                professionalController.getAllProfessionals();
+
+        if (professionals.isEmpty()) {
+            System.out.println("No professionals are available to make a referral.");
+            return;
+        }
+
+        System.out.println("Select the referring professional.");
+        HealthcareProfessional referrer = selection.selectProfessional(professionals);
+        if (referrer == null) {
+            return;
+        }
+
+        String target = selection.select(
+                "What does the referral request?",
+                List.of("Specialty", "Specific professional", "Both"),
+                option -> option
+        );
+
+        Specialties specialty = null;
+        HealthcareProfessional requested = null;
+
+        if (target.equals("Specialty") || target.equals("Both")) {
+            specialty = selection.select(
+                    "Select the requested specialty:",
+                    List.of(Specialties.values()),
+                    Specialties::name
+            );
+            if (specialty == null) {
+                return;
+            }
+        }
+
+        if (target.equals("Specific professional") || target.equals("Both")) {
+            List<HealthcareProfessional> candidates = professionals;
+
+            if (specialty != null) {
+                Specialties selectedSpecialty = specialty;
+                candidates = professionals.stream()
+                        .filter(p -> p.getSpecialty() == selectedSpecialty)
+                        .toList();
+            }
+
+            if (candidates.isEmpty()) {
+                System.out.println("No professionals have the selected specialty.");
+                return;
+            }
+
+            System.out.println("Select the requested professional.");
+            requested = selection.selectProfessional(candidates);
+            if (requested == null) {
+                return;
+            }
+        }
+
+        appointmentController.makeReferral(patient, referrer, specialty, requested);
+        System.out.println("Referral saved.");
+    }
+
+    private void viewReferrals(Patient patient) {
+        List<Referral> referrals =
+                appointmentController.getPatientReferrals(patient.getPatientID());
+
+        if (referrals.isEmpty()) {
+            System.out.println("This patient has no referrals.");
+            return;
+        }
+
+        System.out.println("Referrals for " + patient.getFirstName()
+                + " " + patient.getLastName() + ":");
+
+        for (Referral referral : referrals) {
+            System.out.println(describeReferral(referral));
+        }
+    }
+
+    private String describeReferral(Referral referral) {
+        HealthcareProfessional referrer = referral.getReferringProfessional();
+        List<String> targets = new ArrayList<>();
+
+        if (referral.getRequestedSpecialty() != null) {
+            targets.add(referral.getRequestedSpecialty().name());
+        }
+
+        HealthcareProfessional requested = referral.getRequestedProfessional();
+        if (requested != null) {
+            targets.add(requested.getFirstName() + " " + requested.getLastName());
+        }
+
+        return "From " + referrer.getFirstName() + " " + referrer.getLastName()
+                + " — Requested: " + String.join(", ", targets)
+                + " — ID: " + referral.getReferralID();
     }
 
     private void viewDetails(Patient patient) {
@@ -167,90 +266,141 @@ public class PatientMenu {
     }
 
     private void scheduleAppointment(Patient patient) {
-        HealthcareProfessional professional = selection.selectProfessional(professionalController.getAllProfessionals());
+        try {
+            String bookingMode = selection.select(
+                    "How would you like to book?",
+                    List.of("Without a referral", "From a referral"),
+                    option -> option
+            );
 
-        if (professional == null) {
-            return;
-        }
+            Referral referral = null;
 
-        LocalDate startDate = selection.readAvailabilityStartDate();
+            if (bookingMode.equals("From a referral")) {
+                List<Referral> referrals = appointmentController.getPatientReferrals(patient.getPatientID());
 
-        List<Clinic> clinics = appointmentController.requestAvailableClinics(professional.getProfessionalID(), startDate);
+                if (referrals.isEmpty()) {
+                    System.out.println("This patient has no referrals.");
+                    return;
+                }
 
-        if (clinics.isEmpty()) {
-            System.out.println("This professional has no future availability " + "on or after the selected date.");
-            return;
-        }
+                referral = selection.select(
+                        "Select a referral:",
+                        referrals,
+                        this::describeReferral
+                );
 
-        Clinic clinic = selection.selectClinic(clinics);
+                if (referral == null) {
+                    return;
+                }
+            }
 
-        if (clinic == null) {
-            return;
-        }
+            List<HealthcareProfessional> professionals = professionalController.getAllProfessionals();
 
-        LocalDateTime now = LocalDateTime.now();
+            if (referral != null) {
+                professionals = professionals.stream()
+                        .filter(referral::matchesProfessional)
+                        .toList();
+            }
 
-        List<TimeSlot> slots = appointmentController.requestAvailability(professional.getProfessionalID(), clinic.getClinicID(), startDate)
-                .stream()
-                .filter(slot -> slot.getStartDateTime().isAfter(now))
-                .sorted(Comparator.comparing(TimeSlot::getStartDateTime))
-                .toList();
+            if (professionals.isEmpty()) {
+                System.out.println("No professionals match this booking.");
+                return;
+            }
 
-        if (slots.isEmpty()) {
-            System.out.println("No availability remains at this clinic.");
-            return;
-        }
+            HealthcareProfessional professional =
+                    selection.selectProfessional(professionals);
 
-        DateTimeFormatter date = DateTimeFormatter.ofPattern(
-                "EEEE, MMMM d, uuuu", Locale.ENGLISH
-        );
-        DateTimeFormatter time = DateTimeFormatter.ofPattern("H:mm");
+            if (professional == null) {
+                return;
+            }
 
-        TimeSlot selectedSlot = selection.select(
-                "Available dates and times at " + clinic.getName() + ":",
-                slots,
-                slot -> slot.getStartDateTime().format(date)
-                        + " from " + slot.getStartDateTime().format(time)
-                        + " to " + slot.getEndDateTime().format(time)
-        );
+            UUID professionalID = professional.getProfessionalID();
 
-        if (selectedSlot == null) {
-            return;
-        }
+            System.out.print("Search from date (yyyy-MM-dd, Enter for today): ");
+            LocalDate startDate = selection.readOptionalDate();
+            if (startDate == null) {
+                startDate = LocalDate.now();
+            }
 
+            List<Clinic> clinics =
+                    appointmentController.requestAvailableClinics(professionalID, startDate);
 
-        String medicalService;
+            if (clinics.isEmpty()) {
+                System.out.println("This professional has no availability from " + startDate + ".");
+                return;
+            }
 
-        do {
+            Clinic clinic = selection.selectClinic(clinics);
+            if (clinic == null) {
+                return;
+            }
+
+            UUID clinicID = clinic.getClinicID();
+            LocalDateTime now = LocalDateTime.now();
+
+            List<TimeSlot> slots = appointmentController
+                    .requestAvailability(professionalID, clinicID, startDate)
+                    .stream()
+                    .filter(slot -> slot.getStartDateTime().isAfter(now))
+                    .sorted(Comparator.comparing(TimeSlot::getStartDateTime))
+                    .toList();
+
+            if (slots.isEmpty()) {
+                System.out.println("No available time slots at this clinic from " + startDate + ".");
+                return;
+            }
+
+            DateTimeFormatter formatter = DateTimeFormatter.ofPattern(
+                    "EEEE, MMMM d, uuuu 'from' HH:mm", Locale.ENGLISH);
+
+            TimeSlot chosenSlot = selection.select(
+                    "Select an appointment time:",
+                    slots,
+                    slot -> slot.getStartDateTime().format(formatter)
+                            + " to " + slot.getEndDateTime().toLocalTime()
+            );
+
+            if (chosenSlot == null) {
+                return;
+            }
+
             System.out.print("Medical service: ");
-            medicalService = sc.nextLine().trim();
+            if (!sc.hasNextLine()) {
+                return;
+            }
+            String medicalService = sc.nextLine().trim();
 
             if (medicalService.isBlank()) {
-                System.out.println("Medical service cannot be empty.");
+                System.out.println("Medical service cannot be blank.");
+                return;
             }
-        } while (medicalService.isBlank());
 
-        Specialties referralType = appointmentMenu.selectReferralType(
-                "Select the specialty requested by the referral (0 to skip):"
-        );
+            System.out.println("Book " + medicalService
+                    + " with " + professional.getFirstName() + " " + professional.getLastName()
+                    + " at " + clinic.getName()
+                    + " on " + chosenSlot.getStartDateTime().format(formatter)
+                    + " to " + chosenSlot.getEndDateTime().toLocalTime() + "? (yes/no)");
 
-        System.out.print("Book this appointment? (yes/no): ");
+            if (!sc.hasNextLine() || !sc.nextLine().trim().equalsIgnoreCase("yes")) {
+                System.out.println("Booking cancelled.");
+                return;
+            }
 
-        if (!sc.nextLine().trim().equalsIgnoreCase("yes")) {
-            System.out.println("Booking cancelled.");
-            return;
+            Appointment appointment = appointmentController.scheduleAppointment(
+                    patient,
+                    professionalID,
+                    clinicID,
+                    chosenSlot.getStartDateTime(),
+                    medicalService,
+                    referral
+            );
+
+            System.out.println("Appointment requested successfully.");
+            System.out.println("Appointment ID: " + appointment.getAppointmentID());
+
+        } catch (RuntimeException e) {
+            System.out.println("Could not book appointment: " + e.getMessage());
         }
-
-        appointmentController.scheduleAppointment(
-                patient,
-                professional.getProfessionalID(),
-                clinic.getClinicID(),
-                selectedSlot.getStartDateTime(),
-                medicalService,
-                referralType
-        );
-
-        System.out.println("Appointment booked successfully.");
     }
 
     private String readRequiredText(String prompt) {

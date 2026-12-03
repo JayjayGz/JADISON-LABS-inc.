@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.UUID;
 
 public class HealthcareProfessionalCatalog {
-    private final List<HealthcareProfessional> professionals = new ArrayList<>();
 
     public void add(HealthcareProfessional professional){
 
@@ -277,7 +276,7 @@ public class HealthcareProfessionalCatalog {
             SELECT
                 a.appointmentID,
                 a.medicalService,
-                a.referralType,
+                a.referralID,
                 a.status,
                 a.arrivalTime,
                 p.patientID,
@@ -290,6 +289,8 @@ public class HealthcareProfessionalCatalog {
             JOIN Patient p ON p.patientID = a.patientID
             WHERE a.timeSlotID = ?
             """;
+
+        ReferralCatalog referralCatalog = new ReferralCatalog(this);
 
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setInt(1, timeSlotID);
@@ -315,8 +316,11 @@ public class HealthcareProfessionalCatalog {
                             ? null
                             : LocalTime.parse(arrivalValue);
 
-                    String referralValue = result.getString("referralType");
-                    Specialties referralType = referralValue == null ? null : Specialties.valueOf(referralValue);
+                    String referralID = result.getString("referralID");
+                    Referral referral = referralID == null
+                            ? null
+                            : referralCatalog.findByID(connection, UUID.fromString(referralID));
+
                     Appointment appointment = new Appointment(
                             result.getString("medicalService"),
                             UUID.fromString(result.getString("appointmentID")),
@@ -324,12 +328,41 @@ public class HealthcareProfessionalCatalog {
                             arrivalTime,
                             slot,
                             patient,
-                            referralType
+                            referral
                     );
 
                     slot.addAppointment(appointment);
                     patient.addAppointment(appointment);
                 }
+            }
+        }
+    }
+
+    HealthcareProfessional findReferralProfessional(Connection connection, UUID professionalID)
+            throws SQLException {
+
+        String sql = """
+            SELECT firstName, lastName, specialty
+            FROM HealthcareProfessional
+            WHERE professionalID = ?
+            """;
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, professionalID.toString());
+
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new IllegalArgumentException(
+                            "Professional not found: " + professionalID);
+                }
+
+                return new HealthcareProfessional(
+                        result.getString("firstName"),
+                        result.getString("lastName"),
+                        professionalID,
+                        Specialties.valueOf(result.getString("specialty")),
+                        new Schedule(professionalID)
+                );
             }
         }
     }
