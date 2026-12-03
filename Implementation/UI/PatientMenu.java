@@ -6,7 +6,6 @@ import Implementation.Application.ProfessionalController;
 import Implementation.Domain.*;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -17,6 +16,7 @@ public class PatientMenu {
     private final ProfessionalController professionalController;
     private final AppointmentController appointmentController;
     private final AppointmentMenu appointmentMenu;
+    private final WaitlistMenu waitlistMenu;
     private final SelectionHelper selection;
 
     private static final DateTimeFormatter DATE =
@@ -27,7 +27,8 @@ public class PatientMenu {
             PatientController controller,
             ProfessionalController professionalController,
             AppointmentController appointmentController,
-            AppointmentMenu appointmentMenu
+            AppointmentMenu appointmentMenu,
+            WaitlistMenu waitlistMenu
     ) {
         this.sc = sc;
         this.controller = controller;
@@ -35,6 +36,7 @@ public class PatientMenu {
         this.appointmentController = appointmentController;
         this.selection = new SelectionHelper(sc);
         this.appointmentMenu = appointmentMenu;
+        this.waitlistMenu = waitlistMenu;
     }
 
     public void run() {
@@ -130,16 +132,18 @@ public class PatientMenu {
                     4. Export calendar
                     5. Make a referral
                     6. View Referrals
+                    7. Join waitlist
                     0. Back
                     """);
 
-            switch (selection.readChoice(6)) {
+            switch (selection.readChoice(7)) {
                 case 1 -> viewDetails(patient);
                 case 2 -> appointmentMenu.selectAppointment(appointmentController.getPatientAppointments(patientID));
                 case 3 -> scheduleAppointment(patient);
                 case 4 -> appointmentMenu.exportPatientCalendar(patientID);
                 case 5 -> makeReferral(patient);
                 case 6 -> viewReferrals(patient);
+                case 7 -> waitlistMenu.requestPlacement(patient, null, null, null, null);
                 case 0 -> {
                     return;
                 }
@@ -272,6 +276,9 @@ public class PatientMenu {
                     List.of("Without a referral", "From a referral"),
                     option -> option
             );
+            if (bookingMode == null) {
+                return;
+            }
 
             Referral referral = null;
 
@@ -304,6 +311,7 @@ public class PatientMenu {
 
             if (professionals.isEmpty()) {
                 System.out.println("No professionals match this booking.");
+                offerWaitlist(patient, null, null, null, referral);
                 return;
             }
 
@@ -315,6 +323,10 @@ public class PatientMenu {
             }
 
             UUID professionalID = professional.getProfessionalID();
+            String medicalService = selection.selectMedicalService();
+            if (medicalService == null) {
+                return;
+            }
 
             System.out.print("Search from date (yyyy-MM-dd, Enter for today): ");
             LocalDate startDate = selection.readOptionalDate();
@@ -323,10 +335,11 @@ public class PatientMenu {
             }
 
             List<Clinic> clinics =
-                    appointmentController.requestAvailableClinics(professionalID, startDate);
+                    appointmentController.requestAvailableClinics(professionalID, startDate, medicalService, null);
 
             if (clinics.isEmpty()) {
-                System.out.println("This professional has no availability from " + startDate + ".");
+                System.out.println("This professional has no availability for " + medicalService + " from " + startDate + ".");
+                offerWaitlist(patient, professional, null, startDate, referral);
                 return;
             }
 
@@ -336,17 +349,13 @@ public class PatientMenu {
             }
 
             UUID clinicID = clinic.getClinicID();
-            LocalDateTime now = LocalDateTime.now();
 
             List<TimeSlot> slots = appointmentController
-                    .requestAvailability(professionalID, clinicID, startDate)
-                    .stream()
-                    .filter(slot -> slot.getStartDateTime().isAfter(now))
-                    .sorted(Comparator.comparing(TimeSlot::getStartDateTime))
-                    .toList();
+                    .requestAvailability(professionalID, clinicID, startDate, medicalService, null);
 
             if (slots.isEmpty()) {
                 System.out.println("No available time slots at this clinic from " + startDate + ".");
+                offerWaitlist(patient, professional, clinic, startDate, referral);
                 return;
             }
 
@@ -361,17 +370,6 @@ public class PatientMenu {
             );
 
             if (chosenSlot == null) {
-                return;
-            }
-
-            System.out.print("Medical service: ");
-            if (!sc.hasNextLine()) {
-                return;
-            }
-            String medicalService = sc.nextLine().trim();
-
-            if (medicalService.isBlank()) {
-                System.out.println("Medical service cannot be blank.");
                 return;
             }
 
@@ -400,6 +398,14 @@ public class PatientMenu {
 
         } catch (RuntimeException e) {
             System.out.println("Could not book appointment: " + e.getMessage());
+        }
+    }
+
+    private void offerWaitlist(Patient patient, HealthcareProfessional professional, Clinic clinic,
+                               LocalDate startDate, Referral referral) {
+        System.out.print("Join the waitlist? (yes/no): ");
+        if (sc.hasNextLine() && sc.nextLine().trim().equalsIgnoreCase("yes")) {
+            waitlistMenu.requestPlacement(patient, professional, clinic, startDate, referral);
         }
     }
 

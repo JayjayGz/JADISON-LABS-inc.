@@ -12,6 +12,7 @@ import java.util.*;
 
 public class AppointmentCatalog {
     private final ReferralCatalog referralCatalog;
+    private final ResourceCatalog resources = new ResourceCatalog();
 
     public AppointmentCatalog(ReferralCatalog referralCatalog) {
         this.referralCatalog = Objects.requireNonNull(referralCatalog);
@@ -20,57 +21,43 @@ public class AppointmentCatalog {
         if (appointment == null || professionalID == null) {
             throw new IllegalArgumentException("Appointment and professional ID cannot be null.");
         }
-        String findSlotSQL = """
-            SELECT timeSlotID FROM TimeSlot WHERE professionalID = ? AND clinicID = ? AND startDateTime = ? AND endDateTime = ?
-            """;
-        String insertSQL = """
-            INSERT INTO Appointment (
-                appointmentID, patientID, timeSlotID, medicalService,
-                status, arrivalTime, referralID
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """;
 
-        try (Connection connection = DatabaseConnection.connect()) {
-            if (connection == null) {
-                throw new SQLException("Could not connect to database.");
-            }
-            int timeSlotID;
-            try (PreparedStatement statement = connection.prepareStatement(findSlotSQL)) {
-                statement.setString(1, professionalID.toString());
-                statement.setString(2, appointment.getTimeSlot().getClinicID().toString());
-                statement.setString(3, appointment.getTimeSlot().getStartDateTime().toString());
-                statement.setString(4, appointment.getTimeSlot().getEndDateTime().toString());
-
-                try (ResultSet result = statement.executeQuery()) {
-                    if (!result.next()) {
-                        throw new SQLException("Time slot was not found in the database.");
-                    }
-                    timeSlotID = result.getInt("timeSlotID");
-                }
-            }
-
-            try (PreparedStatement statement = connection.prepareStatement(insertSQL)) {
-                statement.setString(1, appointment.getAppointmentID().toString());
-                statement.setString(2, appointment.getPatient().getPatientID().toString());
-                statement.setInt(3, timeSlotID);
-                statement.setString(4, appointment.getMedicalService());
-                statement.setString(5, appointment.getStatus().name());
-
-                if (appointment.getArrivalTime() == null) {
-                    statement.setNull(6, Types.VARCHAR);
-                } else {
-                    statement.setString(6, appointment.getArrivalTime().toString());
-                }
-
-                bindReferral(statement, 7, appointment.getReferral());
-                statement.executeUpdate();
-                System.out.println("The appointment was added successfully!");
-            }
-
+        try {
+            DatabaseConnection.writeTransaction(connection -> addAppointment(connection, appointment, professionalID));
+            System.out.println("The appointment was added successfully!");
         } catch (SQLException e) {
             throw new RuntimeException("Error adding appointment: " + e.getMessage(), e);
         }
+    }
+
+    void addAppointment(Connection connection, Appointment appointment, UUID professionalID) throws SQLException {
+        TimeSlot slot = appointment.getTimeSlot();
+        int timeSlotID = findTimeSlotID(connection, slot, professionalID);
+        Set<ClinicResource> required = MedicalService.resourcesFor(appointment.getMedicalService());
+        resources.requireAvailable(connection, slot, required, null);
+
+        String insertSQL = """
+            INSERT INTO Appointment (
+                appointmentID, patientID, timeSlotID, medicalService,
+                status, arrivalTime, referralID, additionalNotes, finalized
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """;
+
+        try (PreparedStatement statement = connection.prepareStatement(insertSQL)) {
+            statement.setString(1, appointment.getAppointmentID().toString());
+            statement.setString(2, appointment.getPatient().getPatientID().toString());
+            statement.setInt(3, timeSlotID);
+            statement.setString(4, appointment.getMedicalService());
+            statement.setString(5, appointment.getStatus().name());
+            LocalTime arrivalTime = appointment.getArrivalTime();
+            statement.setString(6, arrivalTime == null ? null : arrivalTime.toString());
+            bindReferral(statement, 7, appointment.getReferral());
+            statement.setString(8, appointment.getAdditionalNotes());
+            statement.setBoolean(9, appointment.isFinalized());
+            statement.executeUpdate();
+        }
+        resources.saveReservations(connection, appointment.getAppointmentID(), required);
     }
 
     public Appointment findByID(UUID appointmentID) {
@@ -82,6 +69,8 @@ public class AppointmentCatalog {
                 a.referralID,
                 a.status,
                 a.arrivalTime,
+                a.additionalNotes,
+                a.finalized,
                 t.clinicID,
                 t.startDateTime,
                 t.endDateTime
@@ -124,7 +113,8 @@ public class AppointmentCatalog {
                     Clinic clinic = findClinic(connection, clinicID);
                     TimeSlot timeSlot = new TimeSlot(startDateTime, endDateTime, clinic);
 
-                    Appointment appointment = new Appointment(medicalService, id, status, arrivalTime, timeSlot, patient, referral);
+                    Appointment appointment = new Appointment(medicalService, id, status, arrivalTime,
+                            timeSlot, patient, referral, result.getString("additionalNotes"), result.getBoolean("finalized"));
 
                     timeSlot.addAppointment(appointment);
                     patient.addAppointment(appointment);
@@ -254,13 +244,67 @@ public class AppointmentCatalog {
         }
     }
 
+    public void saveArrival(Appointment appointment) {
+        String sql = """
+            UPDATE Appointment
+            SET arrivalTime = ?
+            WHERE appointmentID = ? AND status IN ('REQUESTED', 'CONFIRMED')
+              AND finalized = 0 AND arrivalTime IS NULL
+              AND timeSlotID IN (
+                  SELECT timeSlotID FROM TimeSlot
+                  WHERE clinicID = ? AND startDateTime = ? AND endDateTime = ?
+              )
+            """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            TimeSlot slot = appointment.getTimeSlot();
+            statement.setString(1, appointment.getArrivalTime().toString());
+            statement.setString(2, appointment.getAppointmentID().toString());
+            statement.setString(3, slot.getClinicID().toString());
+            statement.setString(4, slot.getStartDateTime().toString());
+            statement.setString(5, slot.getEndDateTime().toString());
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalStateException("The appointment changed before arrival could be registered.");
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not register arrival.", e);
+        }
+    }
+
+    public void saveFinalization(Appointment appointment) {
+        String sql = """
+            UPDATE Appointment
+            SET finalized = 1, additionalNotes = ?
+            WHERE appointmentID = ? AND status IN ('REQUESTED', 'CONFIRMED')
+              AND finalized = 0 AND arrivalTime IS NOT NULL
+              AND timeSlotID IN (
+                  SELECT timeSlotID FROM TimeSlot
+                  WHERE clinicID = ? AND startDateTime = ? AND endDateTime = ?
+              )
+            """;
+        try (Connection connection = DatabaseConnection.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            TimeSlot slot = appointment.getTimeSlot();
+            statement.setString(1, appointment.getAdditionalNotes());
+            statement.setString(2, appointment.getAppointmentID().toString());
+            statement.setString(3, slot.getClinicID().toString());
+            statement.setString(4, slot.getStartDateTime().toString());
+            statement.setString(5, slot.getEndDateTime().toString());
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalStateException("The appointment changed before it could be finalized.");
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not finalize the appointment.", e);
+        }
+    }
+
     public void updateStatus(Appointment appointment) {
         Objects.requireNonNull(appointment, "Appointment cannot be null.");
 
         String sql = """
             UPDATE Appointment
             SET status = ?
-            WHERE appointmentID = ?
+            WHERE appointmentID = ? AND status IN ('REQUESTED', 'CONFIRMED') AND finalized = 0
             """;
 
         try (Connection connection = DatabaseConnection.connect();
@@ -272,7 +316,7 @@ public class AppointmentCatalog {
             int rowsUpdated = statement.executeUpdate();
 
             if (rowsUpdated == 0) {
-                throw new IllegalArgumentException("Appointment not found: " + appointment.getAppointmentID());
+                throw new IllegalStateException("The appointment is no longer active.");
             }
 
         } catch (SQLException e) {
@@ -280,10 +324,40 @@ public class AppointmentCatalog {
         }
     }
 
-    public void updateTimeSlot(
-            Appointment appointment,
-            UUID professionalID
-    ) {
+    public void updateTimeSlot(Appointment appointment, UUID professionalID) {
+        String sql = """
+            UPDATE Appointment
+            SET timeSlotID = ?, status = ?, arrivalTime = NULL
+            WHERE appointmentID = ? AND status IN ('REQUESTED', 'CONFIRMED') AND finalized = 0
+            """;
+
+        try {
+            DatabaseConnection.writeTransaction(connection -> {
+                UUID appointmentID = appointment.getAppointmentID();
+                TimeSlot slot = appointment.getTimeSlot();
+                int timeSlotID = findTimeSlotID(connection, slot, professionalID);
+                Set<ClinicResource> required = resources.readReservations(connection, appointmentID);
+                if (required.isEmpty()) {
+                    required = MedicalService.resourcesFor(appointment.getMedicalService());
+                }
+                resources.requireAvailable(connection, slot, required, appointmentID);
+
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setInt(1, timeSlotID);
+                    statement.setString(2, appointment.getStatus().name());
+                    statement.setString(3, appointmentID.toString());
+                    if (statement.executeUpdate() == 0) {
+                        throw new IllegalStateException("The appointment is no longer active.");
+                    }
+                }
+                resources.saveReservations(connection, appointmentID, required);
+            });
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not save rescheduled appointment.", e);
+        }
+    }
+
+    private int findTimeSlotID(Connection connection, TimeSlot slot, UUID professionalID) throws SQLException {
         String findSlotSQL = """
             SELECT timeSlotID
             FROM TimeSlot
@@ -293,66 +367,21 @@ public class AppointmentCatalog {
               AND endDateTime = ?
             """;
 
-        String updateSQL = """
-            UPDATE Appointment
-            SET timeSlotID = ?, status = ?
-            WHERE appointmentID = ?
-            """;
-
-        try (Connection connection = DatabaseConnection.connect()) {
-            connection.setAutoCommit(false);
-
-            try {
-                int timeSlotID;
-                TimeSlot slot = appointment.getTimeSlot();
-
-                try (PreparedStatement statement =
-                             connection.prepareStatement(findSlotSQL)) {
-
-                    statement.setString(1, professionalID.toString());
-                    statement.setString(2, slot.getClinicID().toString());
-                    statement.setString(3, slot.getStartDateTime().toString());
-                    statement.setString(4, slot.getEndDateTime().toString());
-
-                    try (ResultSet result = statement.executeQuery()) {
-                        if (!result.next()) {
-                            throw new IllegalArgumentException("New time slot was not found.");
-                        }
-
-                        timeSlotID = result.getInt("timeSlotID");
-
-                        if (result.next()) {
-                            throw new IllegalStateException("Duplicate time slots exist in the database.");
-                        }
-                    }
+        try (PreparedStatement statement = connection.prepareStatement(findSlotSQL)) {
+            statement.setString(1, professionalID.toString());
+            statement.setString(2, slot.getClinicID().toString());
+            statement.setString(3, slot.getStartDateTime().toString());
+            statement.setString(4, slot.getEndDateTime().toString());
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new IllegalArgumentException("Time slot not found.");
                 }
-
-                try (PreparedStatement statement = connection.prepareStatement(updateSQL)) {
-
-                    statement.setInt(1, timeSlotID);
-                    statement.setString(2, appointment.getStatus().name());
-                    statement.setString(
-                            3, appointment.getAppointmentID().toString()
-                    );
-
-                    if (statement.executeUpdate() == 0) {
-                        throw new IllegalArgumentException("Appointment not found.");
-                    }
+                int id = result.getInt("timeSlotID");
+                if (result.next()) {
+                    throw new IllegalStateException("Duplicate time slots exist in the database.");
                 }
-
-                connection.commit();
-
-            } catch (SQLException | RuntimeException e) {
-                try {
-                    connection.rollback();
-                } catch (SQLException rollbackException) {
-                    e.addSuppressed(rollbackException);
-                }
-                throw e;
+                return id;
             }
-
-        } catch (SQLException e) {
-            throw new IllegalStateException("Could not save rescheduled appointment.", e);
         }
     }
 

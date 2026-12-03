@@ -3,6 +3,8 @@ package Implementation.Application;
 import Implementation.Catalog.AppointmentCatalog;
 import Implementation.Catalog.ClinicCatalog;
 import Implementation.Catalog.ReferralCatalog;
+import Implementation.Catalog.ResourceCatalog;
+import Implementation.Catalog.WaitlistCatalog;
 import Implementation.Domain.*;
 import Implementation.Catalog.HealthcareProfessionalCatalog;
 
@@ -14,8 +16,11 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Objects;
 
@@ -26,6 +31,8 @@ public class AppointmentController {
     private final ClinicCatalog clinicCatalog;
     private final CalendarExportGateway calendarGateway;
     private final Clock clinicClock;
+    private final WaitlistCatalog waitlist;
+    private final ResourceCatalog resources = new ResourceCatalog();
 
     public AppointmentController(HealthcareProfessionalCatalog professionalCatalog,
                                  ClinicCatalog clinicCatalog,
@@ -39,6 +46,7 @@ public class AppointmentController {
         this.calendarGateway = calendarGateway;
         this.clinicClock = clinicClock;
         this.referralCatalog = Objects.requireNonNull(referralCatalog);
+        this.waitlist = new WaitlistCatalog(appointmentCatalog);
     }
 
     public List<TimeSlot> requestAvailability(UUID professionalID, UUID clinicID, LocalDate startDate){
@@ -47,18 +55,49 @@ public class AppointmentController {
         return professional.getSchedule().getAvailableSlots(clinicID, startDate);
     }
 
+    public List<TimeSlot> requestAvailability(UUID professionalID, UUID clinicID, LocalDate startDate,
+                                             String medicalService, UUID reschedulingID) {
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        List<TimeSlot> slots = requestAvailability(professionalID, clinicID, startDate).stream()
+                .filter(slot -> slot.getStartDateTime().isAfter(now))
+                .toList();
+        return resources.filterSlots(slots, requiredResources(medicalService, reschedulingID), reschedulingID);
+    }
+
+    public Set<ClinicResource> getReservedResources(UUID appointmentID) {
+        return resources.getReservations(appointmentID);
+    }
+
     public Appointment scheduleAppointment(Patient patient, UUID professionalID, UUID clinicID,
+                                           LocalDateTime startDateTime, String medicalService, Referral referral) {
+        Appointment appointment = prepareAppointment(patient, professionalID, clinicID, startDateTime,
+                medicalService, referral);
+        appointmentCatalog.addAppointment(appointment, professionalID);
+        return linkBookedAppointment(appointment);
+    }
+
+    public Appointment acceptWaitlistOffer(WaitlistCatalog.Match match, Patient patient, String medicalService) {
+        UUID referralID = match.entry().referralID();
+        Referral referral = referralID == null ? null : referralCatalog.findByID(referralID);
+        WaitlistCatalog.Opening opening = match.opening();
+        Appointment appointment = prepareAppointment(patient, opening.professionalID(), opening.clinicID(),
+                opening.start(), medicalService, referral);
+        waitlist.accept(match, appointment, LocalDateTime.now(clinicClock));
+        return linkBookedAppointment(appointment);
+    }
+
+    private Appointment prepareAppointment(Patient patient, UUID professionalID, UUID clinicID,
                                            LocalDateTime startDateTime, String medicalService, Referral referral) {
         Objects.requireNonNull(patient, "Patient cannot be null");
         Objects.requireNonNull(professionalID, "Professional ID cannot be null");
         Objects.requireNonNull(clinicID, "Clinic ID cannot be null");
         Objects.requireNonNull(startDateTime, "Start date and time cannot be null");
 
-        if(medicalService == null || medicalService.isBlank()){
+        if (medicalService == null || medicalService.isBlank()) {
             throw new IllegalArgumentException("Medical service cannot be blank");
         }
 
-        if(!startDateTime.isAfter(LocalDateTime.now())){
+        if (!startDateTime.isAfter(LocalDateTime.now(clinicClock))) {
             throw new IllegalArgumentException("Appointment must start in the future");
         }
 
@@ -77,50 +116,84 @@ public class AppointmentController {
 
         TimeSlot timeSlot = professional.getSchedule().findTimeSlot(clinicID, startDateTime);
 
-        if (timeSlot == null) {
-            throw new IllegalArgumentException("Time slot not found.");
-        }
-
         if (!timeSlot.isAvailable()) {
             throw new IllegalStateException("Time slot is already booked.");
         }
 
-        if(!timeSlot.isAvailable()){
-            throw new IllegalStateException("Time slot is already booked");
-        }
+        return new Appointment(medicalService.trim(), timeSlot, patient, referral);
+    }
 
-        Appointment appointment = new Appointment(medicalService.trim(), timeSlot, patient, referral);
-
-        timeSlot.addAppointment(appointment);
-
-        try {
-            appointmentCatalog.addAppointment(appointment, professionalID);
-        } catch (RuntimeException e) {
-            timeSlot.removeAppointment(appointment);
-            throw e;
-        }
-
-        patient.addAppointment(appointment);
-
+    private Appointment linkBookedAppointment(Appointment appointment) {
+        appointment.getTimeSlot().addAppointment(appointment);
+        appointment.getPatient().addAppointment(appointment);
         return appointment;
     }
 
+    public void requestWaitlistPlacement(Patient patient, UUID professionalID, Specialties specialty, UUID clinicID,
+                                         LocalDate startDate, LocalDate endDate, Referral referral) {
+        if (professionalID == null && specialty == null && startDate == null && endDate == null) {
+            throw new IllegalArgumentException("Select a professional, a specialty, or at least one date.");
+        }
+        if (endDate != null && (endDate.isBefore(LocalDate.now(clinicClock))
+                || startDate != null && endDate.isBefore(startDate))) {
+            throw new IllegalArgumentException("The end date must be today or later and on or after the start date.");
+        }
+        waitlist.add(patient.getPatientID(), professionalID, specialty, clinicID, startDate, endDate,
+                referral == null ? null : referral.getReferralID());
+    }
+
+    public List<WaitlistCatalog.Entry> getWaitlistEntries() {
+        return waitlist.getEntries();
+    }
+
+    public List<WaitlistCatalog.Match> findWaitlistMatches(String medicalService) {
+        Set<ClinicResource> required = MedicalService.resourcesFor(medicalService);
+        List<WaitlistCatalog.Match> matches = waitlist.findMatches(LocalDateTime.now(clinicClock));
+        if (required.isEmpty()) {
+            return matches;
+        }
+        Map<WaitlistCatalog.Opening, Boolean> available = new HashMap<>();
+        return matches.stream().filter(match -> available.computeIfAbsent(match.opening(), opening ->
+                resources.isAvailable(opening.clinicID(), opening.start(), opening.end(), required))).toList();
+    }
+
+    public void changeWaitlistPriority(long entryID, int priority) {
+        waitlist.changePriority(entryID, priority);
+    }
+
+    public void declineWaitlistOffer(WaitlistCatalog.Match match, boolean remove) {
+        waitlist.decline(match, remove);
+    }
+
     public List<Clinic> requestAvailableClinics(UUID professionalID, LocalDate startDate) {
+        return requestAvailableClinics(professionalID, startDate, null, null);
+    }
+
+    public List<Clinic> requestAvailableClinics(UUID professionalID, LocalDate startDate, String medicalService,
+                                               UUID reschedulingID) {
         HealthcareProfessional professional =
                 professionalCatalog.findByID(professionalID);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clinicClock);
 
-        return professional.getSchedule().getTimeSlots().stream()
+        List<TimeSlot> slots = professional.getSchedule().getTimeSlots().stream()
                 .filter(TimeSlot::isAvailable)
                 .filter(slot -> slot.getStartDateTime().isAfter(now))
                 .filter(slot -> !slot.getStartDateTime()
                         .toLocalDate().isBefore(startDate))
+                .toList();
+
+        return resources.filterSlots(slots, requiredResources(medicalService, reschedulingID), reschedulingID).stream()
                 .map(TimeSlot::getClinicID)
                 .distinct()
                 .map(clinicCatalog::findByID)
                 .sorted(Comparator.comparing(Clinic::getName))
                 .toList();
+    }
+
+    private Set<ClinicResource> requiredResources(String medicalService, UUID reschedulingID) {
+        Set<ClinicResource> reservations = reschedulingID == null ? Set.of() : resources.getReservations(reschedulingID);
+        return reservations.isEmpty() ? MedicalService.resourcesFor(medicalService) : reservations;
     }
 
     public void createAvailability(UUID professionalID, UUID clinicID, LocalDate startDate, LocalDate endDate, LocalTime startTime, LocalTime endTime, Recurrence recurrence) {
@@ -216,7 +289,8 @@ public class AppointmentController {
             // A start during the spring clock change can be shifted forward past the end.
             end = start.plus(Duration.between(localStart, localEnd));
         }
-        return new CalendarEvent(appointment.getAppointmentID(), start, end, appointment.getStatus());
+        AppointmentStatus exportStatus = appointment.isFinalized() ? AppointmentStatus.CONFIRMED : appointment.getStatus();
+        return new CalendarEvent(appointment.getAppointmentID(), start, end, exportStatus);
     }
 
     public Appointment findAppointmentByID(UUID appointmentID) {
@@ -237,13 +311,25 @@ public class AppointmentController {
         appointmentCatalog.updateStatus(appointment);
     }
 
+    public void registerPatientArrival(UUID appointmentID) {
+        Appointment appointment = appointmentCatalog.findByID(appointmentID);
+        appointment.setArrivalTime(LocalTime.now(clinicClock));
+        appointmentCatalog.saveArrival(appointment);
+    }
+
+    public void finalizeAppointment(UUID appointmentID, String additionalNotes) {
+        Appointment appointment = appointmentCatalog.findByID(appointmentID);
+        appointment.finalizeAppointment(additionalNotes);
+        appointmentCatalog.saveFinalization(appointment);
+    }
+
     public void rescheduleAppointment(UUID appointmentID, UUID professionalID, UUID clinicID, LocalDateTime startDateTime) {
         Objects.requireNonNull(appointmentID, "Appointment ID cannot be null.");
         Objects.requireNonNull(professionalID, "Professional ID cannot be null.");
         Objects.requireNonNull(clinicID, "Clinic ID cannot be null.");
         Objects.requireNonNull(startDateTime, "Start time cannot be null.");
 
-        if (!startDateTime.isAfter(LocalDateTime.now())) {
+        if (!startDateTime.isAfter(LocalDateTime.now(clinicClock))) {
             throw new IllegalArgumentException("The new appointment must start in the future.");
         }
 
@@ -251,6 +337,9 @@ public class AppointmentController {
 
         if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
             throw new IllegalStateException("Cancelled appointments cannot be rescheduled.");
+        }
+        if (appointment.isFinalized()) {
+            throw new IllegalStateException("Finalized appointments cannot be rescheduled.");
         }
 
         HealthcareProfessional professional = professionalCatalog.findByID(professionalID);

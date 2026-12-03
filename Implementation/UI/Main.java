@@ -26,7 +26,7 @@ public class Main {
             );
             AvailabilityFileManager fileManager = new AvailabilityFileManager(professionals, clinics);
 
-            ClinicController clinicController = new ClinicController(clinics, fileManager);
+            ClinicController clinicController = new ClinicController(clinics, fileManager, clinicClock);
             ProfessionalController professionalController = new ProfessionalController(professionals);
             PatientController patientController = new PatientController(patients);
 
@@ -36,9 +36,11 @@ public class Main {
 
             ProfessionalMenu professionalMenu = new ProfessionalMenu(sc, professionalController, clinicController, appointmentController, appointmentMenu);
 
-            PatientMenu patientMenu = new PatientMenu(sc, patientController, professionalController,  appointmentController, appointmentMenu);
+            WaitlistMenu waitlistMenu = new WaitlistMenu(sc, appointmentController, professionalController, patientController);
+            PatientMenu patientMenu = new PatientMenu(sc, patientController, professionalController,
+                    appointmentController, appointmentMenu, waitlistMenu);
 
-            MainMenu mainMenu = new MainMenu(sc, clinicMenu, professionalMenu, patientMenu, appointmentMenu);
+            MainMenu mainMenu = new MainMenu(sc, clinicMenu, professionalMenu, patientMenu, appointmentMenu, waitlistMenu);
 
             mainMenu.run();
         }
