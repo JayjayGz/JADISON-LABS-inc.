@@ -16,12 +16,13 @@ public class Main {
         ClinicCatalog clinics = new ClinicCatalog();
         HealthcareProfessionalCatalog professionals = new HealthcareProfessionalCatalog();
         PatientCatalog patients = new PatientCatalog();
-        AppointmentCatalog appointments = new AppointmentCatalog();
+        ReferralCatalog referrals = new ReferralCatalog(professionals);
+        AppointmentCatalog appointments= new AppointmentCatalog(referrals);
 
         try (Scanner sc = new Scanner(System.in)) {
             Clock clinicClock = Clock.system(ZoneId.of("America/Toronto"));
             AppointmentController appointmentController = new AppointmentController(
-                    professionals, clinics, appointments, new ICalendarExportGateway(), clinicClock
+                    professionals, clinics, appointments, new ICalendarExportGateway(), clinicClock, referrals
             );
             AvailabilityFileManager fileManager = new AvailabilityFileManager(professionals, clinics);
 

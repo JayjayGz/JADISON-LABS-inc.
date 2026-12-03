@@ -129,12 +129,11 @@ public class AppointmentMenu {
                 System.out.println("2. Confirm appointment");
                 System.out.println("3. Cancel appointment");
                 System.out.println("4. Reschedule appointment");
-                System.out.println("5. Update referral type");
             }
 
             System.out.println("0. Back");
 
-            int choice = selection.readChoice(cancelled ? 1 : 5);
+            int choice = selection.readChoice(cancelled ? 1 : 4);
 
             try {
                 switch (choice) {
@@ -158,9 +157,7 @@ public class AppointmentMenu {
                         }
                     }
 
-                    case 4 -> rescheduleAppointment(appointmentID);
-
-                    case 5 -> updateReferralType(appointmentID);
+                    case 4 -> rescheduleAppointment(appointment);
 
                     case 0 -> {
                         return;
@@ -172,24 +169,24 @@ public class AppointmentMenu {
         }
     }
 
+    private void rescheduleAppointment(Appointment appointment) {
+        UUID appointmentID = appointment.getAppointmentID();
+        Referral referral = appointment.getReferral();
 
-    private void updateReferralType(UUID appointmentID) {
-        List<String> types = new ArrayList<>();
-        for (Specialties specialty : Specialties.values()) {
-            types.add(specialty.name());
-        }
-        String noReferral = "No referral type";
-        types.add(noReferral);
-        String selected = selection.select("Update referral type:", types, type -> type);
-        if (selected != null) {
-            Specialties referralType = selected.equals(noReferral) ? null : Specialties.valueOf(selected);
-            controller.updateReferralType(appointmentID, referralType);
-            System.out.println("Referral type updated.");
-        }
-    }
+        List<HealthcareProfessional> professionals = professionalController.getAllProfessionals();
 
-    private void rescheduleAppointment(UUID appointmentID) {
-        HealthcareProfessional professional = selection.selectProfessional(professionalController.getAllProfessionals());
+        if (referral != null) {
+            professionals = professionals.stream()
+                    .filter(referral::matchesProfessional)
+                    .toList();
+        }
+
+        if (professionals.isEmpty()) {
+            System.out.println("No eligible professionals are available for this appointment.");
+            return;
+        }
+
+        HealthcareProfessional professional = selection.selectProfessional(professionals);
 
         if (professional == null) {
             return;
@@ -246,8 +243,24 @@ public class AppointmentMenu {
         System.out.println("Patient: " + appointment.getPatient().getFirstName() + " " + appointment.getPatient().getLastName());
 
         System.out.println("Service: " + appointment.getMedicalService());
-        Specialties referralType = appointment.getReferralType();
-        System.out.println("Referral type: " + (referralType == null ? "None" : referralType));
+        Referral referral = appointment.getReferral();
+
+        if (referral == null) {
+            System.out.println("Referral: None");
+        } else {
+            HealthcareProfessional referrer = referral.getReferringProfessional();
+            System.out.println("Referred by: " + referrer.getFirstName() + " " + referrer.getLastName());
+
+            if (referral.getRequestedSpecialty() != null) {
+                System.out.println("Requested specialty: " + referral.getRequestedSpecialty());
+            }
+
+            HealthcareProfessional requested = referral.getRequestedProfessional();
+            if (requested != null) {
+                System.out.println("Requested professional: " + requested.getFirstName() + " " + requested.getLastName());
+            }
+        }
+
         System.out.println("Status: " + appointment.getStatus());
 
         System.out.println("Start: " + appointment.getTimeSlot().getStartDateTime().format(DATE_TIME));

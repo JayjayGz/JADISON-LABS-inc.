@@ -2,6 +2,7 @@ package Implementation.Application;
 
 import Implementation.Catalog.AppointmentCatalog;
 import Implementation.Catalog.ClinicCatalog;
+import Implementation.Catalog.ReferralCatalog;
 import Implementation.Domain.*;
 import Implementation.Catalog.HealthcareProfessionalCatalog;
 
@@ -21,18 +22,23 @@ import java.util.Objects;
 public class AppointmentController {
     private final HealthcareProfessionalCatalog professionalCatalog;
     private final AppointmentCatalog appointmentCatalog;
+    private final ReferralCatalog referralCatalog;
     private final ClinicCatalog clinicCatalog;
     private final CalendarExportGateway calendarGateway;
     private final Clock clinicClock;
 
-    public AppointmentController(HealthcareProfessionalCatalog professionalCatalog, ClinicCatalog clinicCatalog,
-                                 AppointmentCatalog appointmentCatalog, CalendarExportGateway calendarGateway,
-                                 Clock clinicClock) {
+    public AppointmentController(HealthcareProfessionalCatalog professionalCatalog,
+                                 ClinicCatalog clinicCatalog,
+                                 AppointmentCatalog appointmentCatalog,
+                                 CalendarExportGateway calendarGateway,
+                                 Clock clinicClock,
+                                 ReferralCatalog referralCatalog) {
         this.professionalCatalog = professionalCatalog;
         this.clinicCatalog = clinicCatalog;
         this.appointmentCatalog = appointmentCatalog;
         this.calendarGateway = calendarGateway;
         this.clinicClock = clinicClock;
+        this.referralCatalog = Objects.requireNonNull(referralCatalog);
     }
 
     public List<TimeSlot> requestAvailability(UUID professionalID, UUID clinicID, LocalDate startDate){
@@ -42,7 +48,7 @@ public class AppointmentController {
     }
 
     public Appointment scheduleAppointment(Patient patient, UUID professionalID, UUID clinicID,
-                                           LocalDateTime startDateTime, String medicalService, Specialties referralType) {
+                                           LocalDateTime startDateTime, String medicalService, Referral referral) {
         Objects.requireNonNull(patient, "Patient cannot be null");
         Objects.requireNonNull(professionalID, "Professional ID cannot be null");
         Objects.requireNonNull(clinicID, "Clinic ID cannot be null");
@@ -57,13 +63,33 @@ public class AppointmentController {
         }
 
         HealthcareProfessional professional = professionalCatalog.findByID(professionalID);
+
+        if (referral != null) {
+            if (!referral.getPatientID().equals(patient.getPatientID())) {
+                throw new IllegalArgumentException("This referral belongs to another patient.");
+            }
+
+            if (!referral.matchesProfessional(professional)) {
+                throw new IllegalArgumentException(
+                        "The selected professional does not match this referral.");
+            }
+        }
+
         TimeSlot timeSlot = professional.getSchedule().findTimeSlot(clinicID, startDateTime);
+
+        if (timeSlot == null) {
+            throw new IllegalArgumentException("Time slot not found.");
+        }
+
+        if (!timeSlot.isAvailable()) {
+            throw new IllegalStateException("Time slot is already booked.");
+        }
 
         if(!timeSlot.isAvailable()){
             throw new IllegalStateException("Time slot is already booked");
         }
 
-        Appointment appointment = new Appointment(medicalService.trim(), timeSlot, patient, referralType);
+        Appointment appointment = new Appointment(medicalService.trim(), timeSlot, patient, referral);
 
         timeSlot.addAppointment(appointment);
 
@@ -127,6 +153,21 @@ public class AppointmentController {
                 .toList();
     }
 
+    public List<Referral> getPatientReferrals(UUID patientID) {
+        Objects.requireNonNull(patientID, "Patient ID is required.");
+        return referralCatalog.findByPatientID(patientID);
+    }
+
+    public Referral makeReferral(Patient patient, HealthcareProfessional referrer, Specialties specialty, HealthcareProfessional requestedProfessional) {
+        Objects.requireNonNull(patient, "Patient is required.");
+
+        Referral referral = new Referral(patient.getPatientID(), referrer, specialty, requestedProfessional
+        );
+
+        referralCatalog.add(referral);
+        return referral;
+    }
+
     public Optional<String> exportProfessional(UUID professionalID, LocalDate startDate) {
         return exportCalendar(getProfessionalAppointments(professionalID), startDate);
     }
@@ -143,8 +184,9 @@ public class AppointmentController {
         return exportCalendar(appointments, startDate);
     }
 
-    public void updateReferralType(UUID appointmentID, Specialties referralType) {
-        appointmentCatalog.updateReferralType(appointmentID, referralType);
+    public void updateReferral(UUID appointmentID, Referral referral) {
+        Objects.requireNonNull(appointmentID, "Appointment ID cannot be null.");
+        appointmentCatalog.updateReferral(appointmentID, referral);
     }
 
     private Optional<String> exportCalendar(List<Appointment> appointments, LocalDate startDate) {
