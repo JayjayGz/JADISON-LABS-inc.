@@ -313,7 +313,11 @@ public class AppointmentController {
 
     public void registerPatientArrival(UUID appointmentID) {
         Appointment appointment = appointmentCatalog.findByID(appointmentID);
-        appointment.setArrivalTime(LocalTime.now(clinicClock));
+        LocalDateTime now = LocalDateTime.now(clinicClock);
+        if (!appointment.getTimeSlot().getStartDateTime().toLocalDate().equals(now.toLocalDate())) {
+            throw new IllegalStateException("Arrival can only be registered on the appointment date.");
+        }
+        appointment.setArrivalTime(now.toLocalTime());
         appointmentCatalog.saveArrival(appointment);
     }
 
