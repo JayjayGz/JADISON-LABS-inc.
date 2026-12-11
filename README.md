@@ -23,3 +23,8 @@ Bookings reserve resources until cancellation or the end of the time slot. Resch
 ## Appointment arrival and finalization
 
 Open an appointment from **View appointments** and select **Register arrival** to record the current clinic time. After check-in, select **Finalize appointment** and enter optional notes. Finalization is tracked separately from the booking status. The appointment details show the arrival, finalization, and any saved notes. Rescheduling an open appointment clears the previous check-in.
+
+-----------------------------|
+DEMO VIDEO LINK:             |
+https://youtu.be/tedebLgGgqI |
+-----------------------------|
